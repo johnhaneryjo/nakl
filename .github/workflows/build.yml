@@ -1,0 +1,25 @@
+name: apk
+on: { push: { branches: [main] }, workflow_dispatch: {} }
+permissions: { contents: write }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.7' }
+      - run: echo "$KEY_B64" | base64 -d > app/key.jks
+        env: { KEY_B64: '${{ secrets.KEY_B64 }}' }
+      - run: gradle assembleRelease
+      - name: Publish release
+        run: |
+          tag="v${{ github.run_number }}"
+          apk=app/build/outputs/apk/release/app-release.apk
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "release $tag already exists, leaving it alone"
+            exit 0
+          fi
+          gh release create "$tag" "$apk" --title "$tag"
+        env: { GH_TOKEN: '${{ github.token }}' }
