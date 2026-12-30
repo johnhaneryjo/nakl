@@ -65,6 +65,10 @@ class Main : AppCompatActivity() {
 
   private val root = "/storage/emulated/0"
 
+  private companion object {
+    const val REQ_SHIZUKU = 42
+  }
+
   private var mode = Mode.HOME
   private var kind = ListKind.BROWSER
   private var loc = ""
@@ -92,6 +96,7 @@ class Main : AppCompatActivity() {
   private lateinit var scanCount: TextView
   private lateinit var itemCount: TextView
   private lateinit var sortLabel: TextView
+  private lateinit var shizukuBanner: View
   private var sortMode = 0
   private lateinit var listContainer: View
   private lateinit var crumbScroll: HorizontalScrollView
@@ -142,6 +147,8 @@ class Main : AppCompatActivity() {
     scanCount = findViewById(R.id.scanCount)
     itemCount = findViewById(R.id.itemCount)
     sortLabel = findViewById(R.id.sortLabel)
+    shizukuBanner = findViewById(R.id.shizukuBanner)
+    shizukuBanner.setOnClickListener { connect() }
     sortLabel.setOnClickListener { sortMenu(it) }
     findViewById<View>(R.id.scanSkip).setOnClickListener {
       scanOverlay.visibility = View.GONE
@@ -206,11 +213,14 @@ class Main : AppCompatActivity() {
     } catch (t: Throwable) {
     }
     autoShizuku()
+    updateShizukuBanner()
+    maybeAskShizuku()
     showHome()
   }
 
   override fun onResume() {
     super.onResume()
+    updateShizukuBanner()
     if (mode == Mode.HOME) {
       buildStorageBar()
       updateCounts()
@@ -233,6 +243,7 @@ class Main : AppCompatActivity() {
   private val permissionListener = Shizuku.OnRequestPermissionResultListener { _, grantResult ->
     if (grantResult == PackageManager.PERMISSION_GRANTED) {
       bind()
+      updateShizukuBanner()
     } else {
       snack(getString(R.string.shizuku_allow))
     }
@@ -459,7 +470,7 @@ class Main : AppCompatActivity() {
             bar.setBackgroundTint(getColor(R.color.card_bg))
             bar.setTextColor(getColor(R.color.text_primary))
             bar.setActionTextColor(getColor(R.color.nakl_blue_light))
-            bar.setAction("Shizuku") { connect() }
+            bar.setAction(getString(R.string.shizuku_request)) { connect() }
             bar.show()
           } else {
             snack(getString(R.string.err_read, err ?: ""))
@@ -1487,6 +1498,16 @@ class Main : AppCompatActivity() {
         Row(p.first, sub, R.drawable.ic_sdcard, R.color.tint_doc, { showBrowser(p.second) }, null)
       )
     }
+    sourceRows.add(
+      Row(
+        getString(R.string.shizuku_state),
+        shizukuStateText(),
+        R.drawable.ic_shizuku,
+        if (remote != null) R.color.nakl_blue else R.color.tint_zip,
+        { connect() },
+        { shizukuStatus() }
+      )
+    )
     addSection(getString(R.string.sources), sourceRows)
 
     val quick = ArrayList<Row>()
@@ -2156,6 +2177,48 @@ class Main : AppCompatActivity() {
 
   // ---------------- shizuku ----------------
 
+  private fun shizukuInstalled(): Boolean = try {
+    packageManager.getPackageInfo("moe.shizuku.privileged.api", 0) != null
+  } catch (t: Throwable) {
+    false
+  }
+
+  private fun shizukuGranted(): Boolean = try {
+    Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+  } catch (t: Throwable) {
+    false
+  }
+
+  private fun updateShizukuBanner() {
+    try {
+      shizukuBanner.visibility =
+        if (shizukuInstalled() && !shizukuGranted()) View.VISIBLE else View.GONE
+    } catch (t: Throwable) {
+    }
+  }
+
+  private fun maybeAskShizuku() {
+    if (!shizukuInstalled() || shizukuGranted()) return
+    if (prefs.getBoolean("shizuku_asked", false)) return
+    prefs.edit().putBoolean("shizuku_asked", true).apply()
+    MaterialAlertDialogBuilder(this)
+      .setTitle(R.string.shizuku_dialog_title)
+      .setMessage(R.string.shizuku_dialog_body)
+      .setPositiveButton(R.string.shizuku_request) { _, _ -> connect() }
+      .setNeutralButton(R.string.open_shizuku) { _, _ -> openShizukuManager() }
+      .setNegativeButton(R.string.later, null)
+      .show()
+  }
+
+  private fun openShizukuManager() {
+    try {
+      val i = packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+      if (i != null) startActivity(i) else snack(getString(R.string.shizuku_missing))
+    } catch (t: Throwable) {
+      snack(getString(R.string.shizuku_missing))
+    }
+  }
+
   private fun autoShizuku() {
     try {
       if (!Shizuku.pingBinder()) return
@@ -2164,24 +2227,65 @@ class Main : AppCompatActivity() {
     }
   }
 
+  private var lastShizukuError: String? = null
+
+  private fun shizukuStateText(): String = when {
+    !shizukuInstalled() -> getString(R.string.shizuku_state_off)
+    !shizukuPing() -> getString(R.string.shizuku_state_dead)
+    !shizukuGranted() -> getString(R.string.shizuku_state_denied)
+    remote != null -> getString(R.string.shizuku_state_ok)
+    else -> getString(R.string.shizuku_state_denied)
+  }
+
+  private fun shizukuPing(): Boolean = try {
+    Shizuku.pingBinder()
+  } catch (t: Throwable) {
+    false
+  }
+
   private fun connect() {
-    try {
-      if (!Shizuku.pingBinder()) {
-        snack(getString(R.string.shizuku_missing))
-        return
-      }
-      if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-        Shizuku.requestPermission(1)
-        snack(getString(R.string.shizuku_allow))
-        return
-      }
-      bind()
-    } catch (t: Throwable) {
-      snack("Shizuku: ${t.message}")
+    lastShizukuError = null
+    if (!shizukuInstalled()) {
+      MaterialAlertDialogBuilder(this)
+        .setTitle(R.string.shizuku_dialog_title)
+        .setMessage(R.string.shizuku_not_installed)
+        .setPositiveButton(R.string.ok, null)
+        .show()
+      return
     }
+    if (!shizukuPing()) {
+      MaterialAlertDialogBuilder(this)
+        .setTitle(R.string.shizuku_dialog_title)
+        .setMessage(R.string.shizuku_not_running)
+        .setPositiveButton(R.string.open_shizuku) { _, _ -> openShizukuManager() }
+        .setNegativeButton(R.string.later, null)
+        .show()
+      return
+    }
+    if (!shizukuGranted()) {
+      try {
+        Shizuku.requestPermission(REQ_SHIZUKU)
+        MaterialAlertDialogBuilder(this)
+          .setTitle(R.string.shizuku_dialog_title)
+          .setMessage(R.string.shizuku_requested)
+          .setPositiveButton(R.string.ok, null)
+          .setNeutralButton(R.string.open_shizuku) { _, _ -> openShizukuManager() }
+          .show()
+      } catch (t: Throwable) {
+        lastShizukuError = t.message ?: t.toString()
+        MaterialAlertDialogBuilder(this)
+          .setTitle(R.string.shizuku_dialog_title)
+          .setMessage(getString(R.string.shizuku_request_failed, lastShizukuError ?: ""))
+          .setPositiveButton(R.string.ok, null)
+          .show()
+      }
+      return
+    }
+    bind()
   }
 
   private fun bind() {
+    lastShizukuError = null
     try {
       Shizuku.bindUserService(
         Shizuku.UserServiceArgs(ComponentName(packageName, ShellService::class.java.name))
@@ -2190,8 +2294,32 @@ class Main : AppCompatActivity() {
         conn
       )
     } catch (t: Throwable) {
-      snack("Shizuku: ${t.message}")
+      lastShizukuError = t.message ?: t.toString()
+      MaterialAlertDialogBuilder(this)
+        .setTitle(R.string.shizuku_dialog_title)
+        .setMessage(getString(R.string.shizuku_bind_failed, lastShizukuError ?: ""))
+        .setPositiveButton(R.string.ok, null)
+        .show()
     }
+  }
+
+  private fun shizukuStatus() {
+    val ping = shizukuPing()
+    val granted = shizukuGranted()
+    val body = buildString {
+      append("متثبت: ").append(if (shizukuInstalled()) "أيوه" else "لأ").append('\n')
+      append("شغّال: ").append(if (ping) "أيوه" else "لأ").append('\n')
+      append("الصلاحية: ").append(if (granted) "ممنوحة" else "مش ممنوحة").append('\n')
+      append("الاتصال: ").append(if (remote != null) "متوصل" else "مش متوصل")
+      val err = lastShizukuError
+      if (err != null) append('\n').append("آخر خطأ: ").append(err)
+    }
+    MaterialAlertDialogBuilder(this)
+      .setTitle(R.string.shizuku_status_title)
+      .setMessage(body)
+      .setPositiveButton(R.string.shizuku_request) { _, _ -> connect() }
+      .setNeutralButton(R.string.open_shizuku) { _, _ -> openShizukuManager() }
+      .show()
   }
 
   // ---------------- pdf ----------------
