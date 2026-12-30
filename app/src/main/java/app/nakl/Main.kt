@@ -90,6 +90,9 @@ class Main : AppCompatActivity() {
   private lateinit var folderGrid: LinearLayout
   private lateinit var scanOverlay: View
   private lateinit var scanCount: TextView
+  private lateinit var itemCount: TextView
+  private lateinit var sortLabel: TextView
+  private var sortMode = 0
   private lateinit var listContainer: View
   private lateinit var crumbScroll: HorizontalScrollView
   private lateinit var crumbsBar: LinearLayout
@@ -137,6 +140,9 @@ class Main : AppCompatActivity() {
     folderGrid = findViewById(R.id.folderGrid)
     scanOverlay = findViewById(R.id.scanOverlay)
     scanCount = findViewById(R.id.scanCount)
+    itemCount = findViewById(R.id.itemCount)
+    sortLabel = findViewById(R.id.sortLabel)
+    sortLabel.setOnClickListener { sortMenu(it) }
     findViewById<View>(R.id.scanSkip).setOnClickListener {
       scanOverlay.visibility = View.GONE
       fab.visibility = if (mode == Mode.HOME) View.GONE else View.VISIBLE
@@ -153,7 +159,7 @@ class Main : AppCompatActivity() {
 
     fileAdapter = FileAdapter({ open(it) }, { pick(it) }, { n -> onSelectionChanged(n) })
     list = findViewById<RecyclerView>(R.id.list).apply {
-      layoutManager = LinearLayoutManager(this@Main)
+      layoutManager = androidx.recyclerview.widget.GridLayoutManager(this@Main, 3)
       adapter = fileAdapter
       itemAnimator = androidx.recyclerview.widget.DefaultItemAnimator()
     }
@@ -392,10 +398,37 @@ class Main : AppCompatActivity() {
   // ---------------- loading ----------------
 
   private fun submit(items: List<Entry>, emptyRes: Int) {
-    current = items
-    fileAdapter.submit(items)
+    val up = items.firstOrNull { it.isUp }
+    val rest = items.filter { !it.isUp }
+    val sorted = when (sortMode) {
+      1 -> rest.sortedWith(compareBy({ !it.isDir }, { it.name.lowercase() }))
+      2 -> rest.sortedWith(compareBy({ !it.isDir }, { -it.size }))
+      else -> rest.sortedWith(compareBy({ !it.isDir }, { -it.modified }))
+    }
+    val all = if (up != null) listOf(up) + sorted else sorted
+    current = all
+    fileAdapter.submit(all)
+    itemCount.text = getString(R.string.items_count_dir, rest.size)
     emptyText.setText(emptyRes)
-    emptyView.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
+    emptyView.visibility = if (rest.isEmpty()) View.VISIBLE else View.GONE
+  }
+
+  private fun sortMenu(anchor: View) {
+    val popup = PopupMenu(this, anchor)
+    popup.menu.add(0, 0, 0, getString(R.string.sort_date))
+    popup.menu.add(0, 1, 1, getString(R.string.sort_name))
+    popup.menu.add(0, 2, 2, getString(R.string.sort_size))
+    popup.setOnMenuItemClickListener { item ->
+      sortMode = item.itemId
+      sortLabel.text = when (sortMode) {
+        1 -> getString(R.string.sort_name)
+        2 -> getString(R.string.sort_size)
+        else -> getString(R.string.sort_date)
+      }
+      submit(current, R.string.empty_folder)
+      true
+    }
+    popup.show()
   }
 
   private fun loadBrowser() {
@@ -1725,6 +1758,7 @@ class Main : AppCompatActivity() {
         R.id.m_text_pdf -> textPdf()
         R.id.m_junk -> junkClean()
       R.id.m_wifi -> toggleWifi()
+      R.id.m_link -> linkDevice()
       R.id.m_update -> update()
         R.id.m_settings -> settings()
         R.id.m_about -> about()
@@ -2001,7 +2035,8 @@ class Main : AppCompatActivity() {
       snack(getString(R.string.wifi_no_net))
       return
     }
-    val srv = WifiServer(File(dirAtStart), 8080)
+    val code = (1000..9999).random().toString()
+    val srv = WifiServer(File(dirAtStart), 8080, code)
     try {
       srv.start()
     } catch (t: Throwable) {
@@ -2011,13 +2046,112 @@ class Main : AppCompatActivity() {
     wifi = srv
     MaterialAlertDialogBuilder(this)
       .setTitle(R.string.wifi)
-      .setMessage("http://$ip:8080\n\n" + dirAtStart)
+      .setMessage(getString(R.string.wifi_body, ip, code, dirAtStart))
       .setPositiveButton(R.string.ok, null)
       .setNeutralButton(R.string.wifi_stop) { _, _ ->
         srv.stop()
         wifi = null
       }
       .show()
+  }
+
+  // ---------------- device linking ----------------
+
+  private fun linkDevice() {
+    val wrap = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+      setPadding(dp(24f).toInt(), dp(12f).toInt(), dp(24f).toInt(), 0)
+    }
+    val ipInput = EditText(this).apply {
+      hint = getString(R.string.link_ip_hint)
+      setSingleLine()
+    }
+    val codeInput = EditText(this).apply {
+      hint = getString(R.string.link_code_hint)
+      inputType = android.text.InputType.TYPE_CLASS_NUMBER
+      setSingleLine()
+    }
+    wrap.addView(ipInput)
+    wrap.addView(codeInput)
+    MaterialAlertDialogBuilder(this)
+      .setTitle(R.string.link_device)
+      .setView(wrap)
+      .setMessage(R.string.link_device_hint)
+      .setPositiveButton(R.string.ok) { _, _ ->
+        val ip = ipInput.text.toString().trim()
+        val code = codeInput.text.toString().trim()
+        if (ip.isNotEmpty() && code.isNotEmpty()) fetchRemote(ip, code)
+      }
+      .setNegativeButton(R.string.cancel, null)
+      .show()
+  }
+
+  private fun fetchRemote(ip: String, code: String) {
+    snack(getString(R.string.working))
+    io.execute {
+      var names: List<Pair<String, Long>> = emptyList()
+      var error: String? = null
+      try {
+        val c = URL("http://$ip:8080/api?code=$code").openConnection() as java.net.HttpURLConnection
+        c.connectTimeout = 6000
+        c.readTimeout = 10000
+        val text = c.inputStream.bufferedReader().readText()
+        val arr = JSONArray(text)
+        val out = ArrayList<Pair<String, Long>>()
+        for (i in 0 until arr.length()) {
+          val o = arr.getJSONObject(i)
+          out.add(o.getString("name") to o.optLong("size", 0L))
+        }
+        names = out
+      } catch (t: Throwable) {
+        error = t.message ?: t.toString()
+      }
+      val list = names
+      val e = error
+      runOnUiThread {
+        if (e != null || list.isEmpty()) {
+          snack(getString(R.string.link_failed, e ?: getString(R.string.empty_folder)))
+          return@runOnUiThread
+        }
+        val labels = list.map { it.first + "  (" + fmtSize(it.second) + ")" }.toTypedArray()
+        MaterialAlertDialogBuilder(this)
+          .setTitle(getString(R.string.remote_files, list.size))
+          .setItems(labels) { _, which -> downloadRemote(ip, code, list[which].first) }
+          .setNegativeButton(R.string.cancel, null)
+          .show()
+      }
+    }
+  }
+
+  private fun downloadRemote(ip: String, code: String, name: String) {
+    snack(getString(R.string.working))
+    io.execute {
+      var error: String? = null
+      var path: String? = null
+      try {
+        val dest = File(root, "Download/nakl")
+        dest.mkdirs()
+        val out = File(dest, name)
+        val encoded = java.net.URLEncoder.encode(name, "UTF-8")
+        val c = URL("http://$ip:8080/f/$encoded?code=$code").openConnection() as java.net.HttpURLConnection
+        c.connectTimeout = 8000
+        c.readTimeout = 120000
+        c.inputStream.use { input -> out.outputStream().use { input.copyTo(it) } }
+        path = out.absolutePath
+      } catch (t: Throwable) {
+        error = t.message ?: t.toString()
+      }
+      val p = path
+      val e = error
+      runOnUiThread {
+        if (p != null) {
+          snack(getString(R.string.downloaded, p))
+          refreshCurrent()
+        } else {
+          snack(getString(R.string.link_failed, e ?: ""))
+        }
+      }
+    }
   }
 
   // ---------------- shizuku ----------------

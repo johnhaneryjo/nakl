@@ -5,6 +5,7 @@
     <item android:id="@+id/m_images_pdf" android:title="@string/menu_images_pdf" app:showAsAction="never" />
     <item android:id="@+id/m_text_pdf" android:title="@string/menu_text_pdf" app:showAsAction="never" />
     <item android:id="@+id/m_wifi" android:title="@string/wifi" app:showAsAction="never" />
+    <item android:id="@+id/m_link" android:title="@string/link_device" app:showAsAction="never" />
     <item android:id="@+id/m_junk" android:title="@string/junk" app:showAsAction="never" />
     <item android:id="@+id/m_update" android:title="@string/menu_update" app:showAsAction="never" />
     <item android:id="@+id/m_settings" android:title="@string/menu_settings" app:showAsAction="never" />

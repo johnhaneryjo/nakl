@@ -2,6 +2,7 @@ package app.nakl
 
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
 import android.util.LruCache
@@ -13,6 +14,7 @@ import android.widget.ImageView
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.card.MaterialCardView
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -24,8 +26,8 @@ class FileAdapter(
 
   private val items = ArrayList<Entry>()
   private val selected = LinkedHashSet<String>()
-  private val thumbs = LruCache<String, Bitmap>(120)
-  private val thumbExec = Executors.newFixedThreadPool(2)
+  private val thumbs = LruCache<String, Bitmap>(140)
+  private val thumbExec = Executors.newFixedThreadPool(3)
   private val main = Handler(Looper.getMainLooper())
 
   var selectionMode = false
@@ -40,8 +42,6 @@ class FileAdapter(
   }
 
   fun selectedEntries(): List<Entry> = items.filter { selected.contains(it.path) }
-
-  fun isSelected(e: Entry): Boolean = selected.contains(e.path)
 
   fun startSelection(e: Entry) {
     if (e.isUp) return
@@ -70,21 +70,21 @@ class FileAdapter(
   }
 
   class VH(v: View) : RecyclerView.ViewHolder(v) {
+    val tile: MaterialCardView = v.findViewById(R.id.tile)
     val icon: ImageView = v.findViewById(R.id.icon)
     val name: TextView = v.findViewById(R.id.name)
     val sub: TextView = v.findViewById(R.id.sub)
-    val date: TextView = v.findViewById(R.id.date)
   }
 
   override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
-    VH(LayoutInflater.from(parent.context).inflate(R.layout.item_file, parent, false))
+    VH(LayoutInflater.from(parent.context).inflate(R.layout.item_grid, parent, false))
 
   override fun getItemCount(): Int = items.size
 
   override fun onBindViewHolder(h: VH, position: Int) {
     val e = items[position]
     val ctx = h.itemView.context
-    h.name.text = e.name
+    h.name.text = if (e.isUp) ".." else e.name
     h.sub.text = when {
       e.isUp -> ""
       e.isDir -> when {
@@ -94,30 +94,37 @@ class FileAdapter(
       }
       else -> fmtSize(e.size)
     }
-    h.date.text = if (e.isUp) "" else fmtDateShort(e.modified)
 
     val base = if (e.isUp) ContextCompat.getColor(ctx, R.color.text_secondary)
     else ContextCompat.getColor(ctx, colorFor(e))
 
-    val isImage = !e.isUp && !e.isDir && extOf(e.name) in IMAGE_EXT
-    val cached = if (isImage) thumbs.get(e.path) else null
+    val kind = extOf(e.name)
+    val media = !e.isUp && !e.isDir && (kind in IMAGE_EXT || kind in VIDEO_EXT)
+    val cached = if (media) thumbs.get(e.path) else null
+
+    h.icon.setPadding(if (media) 0 else 18, if (media) 0 else 18, if (media) 0 else 18, if (media) 0 else 18)
+    h.icon.scaleType = if (media) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.CENTER_INSIDE
     if (cached != null) {
       h.icon.setImageBitmap(cached)
       h.icon.imageTintList = null
     } else {
       h.icon.setImageResource(if (e.isUp) R.drawable.ic_arrow_up else iconFor(e))
       h.icon.imageTintList = ColorStateList.valueOf(base)
-      if (isImage) {
+      if (media) {
         h.icon.tag = e.path
+        val isVideo = kind in VIDEO_EXT
         thumbExec.execute {
           val bmp = try {
-            android.media.ThumbnailUtils.createImageThumbnail(File(e.path), Size(128, 128), null)
+            if (isVideo) android.media.ThumbnailUtils.createVideoThumbnail(File(e.path), Size(256, 256), null)
+            else android.media.ThumbnailUtils.createImageThumbnail(File(e.path), Size(256, 256), null)
           } catch (t: Throwable) {
             null
           }
           if (bmp != null) main.post {
             if (h.icon.tag == e.path) {
               thumbs.put(e.path, bmp)
+              h.icon.setPadding(0, 0, 0, 0)
+              h.icon.scaleType = ImageView.ScaleType.CENTER_CROP
               h.icon.setImageBitmap(bmp)
               h.icon.imageTintList = null
             }
@@ -127,8 +134,10 @@ class FileAdapter(
     }
 
     val sel = selected.contains(e.path)
-    h.itemView.setBackgroundColor(
-      if (sel) ContextCompat.getColor(ctx, R.color.sel_bg) else android.graphics.Color.TRANSPARENT
+    h.tile.strokeWidth = if (sel) dp(ctx, 2) else 0
+    h.tile.strokeColor = ContextCompat.getColor(ctx, R.color.nakl_blue)
+    h.tile.setCardBackgroundColor(
+      ContextCompat.getColor(ctx, if (sel) R.color.sel_bg else R.color.card_bg2)
     )
 
     h.itemView.setOnClickListener {
@@ -140,7 +149,11 @@ class FileAdapter(
     }
   }
 
+  private fun dp(ctx: android.content.Context, v: Int): Int =
+    (v * ctx.resources.displayMetrics.density).toInt()
+
   companion object {
     val IMAGE_EXT = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif")
+    val VIDEO_EXT = setOf("mp4", "mkv", "mov", "avi", "webm", "3gp", "m4v")
   }
 }
