@@ -1,0 +1,13 @@
+# signing material - never commit
+app/key.jks
+key.jks
+*.jks
+*.keystore
+KEY_B64*
+# build / IDE
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
