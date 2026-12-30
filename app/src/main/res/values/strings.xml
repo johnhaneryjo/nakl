@@ -75,7 +75,7 @@
     <string name="scan_wait">لسه بجمع البيانات، جرب بعد لحظة</string>
     <string name="apps_count">%1$d تطبيق</string>
     <string name="items_count">%1$d ملف</string>
-    <string name="items_count_dir">%1$d عنصر</string>
+    <string name="items_count_dir">%1$d عنصر إجمالًا</string>
     <string name="remove_pin">شيل من وصول سريع</string>
     <string name="no_sd">مفيش كارت ميموري</string>
     <string name="pinned_added">اتضاف لوصول سريع</string>
@@ -149,7 +149,7 @@
     <string name="scanning_sub">بنجمع الأعداد والمساحات</string>
     <string name="skip">تخطي</string>
     <string name="up">للفوق</string>
-    <string name="sort_date">التاريخ</string>
+    <string name="sort_date">تاريخ التعديل</string>
     <string name="sort_name">الاسم</string>
     <string name="sort_size">الحجم</string>
     <string name="clean_done">تم التنظيف</string>

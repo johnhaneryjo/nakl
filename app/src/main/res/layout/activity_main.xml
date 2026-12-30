@@ -237,8 +237,10 @@
                     android:background="@color/nakl_surface"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
-                    android:paddingStart="6dp"
-                    android:paddingEnd="6dp">
+                    android:paddingStart="4dp"
+                    android:paddingTop="10dp"
+                    android:paddingEnd="4dp"
+                    android:paddingBottom="2dp">
 
                     <ImageButton
                         android:id="@+id/backIcon"
@@ -250,16 +252,6 @@
                         android:src="@drawable/ic_arrow_back"
                         android:visibility="gone"
                         app:tint="@color/text_primary" />
-
-                    <ImageButton
-                        android:id="@+id/sourceIcon"
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
-                        android:background="?attr/selectableItemBackgroundBorderless"
-                        android:contentDescription="@string/source"
-                        android:padding="9dp"
-                        android:src="@drawable/ic_sdcard"
-                        app:tint="@color/nakl_blue" />
 
                     <HorizontalScrollView
                         android:id="@+id/crumbScroll"
@@ -274,9 +266,39 @@
                             android:layout_height="wrap_content"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:paddingEnd="12dp"
+                            android:paddingEnd="4dp"
                             android:paddingBottom="4dp" />
                     </HorizontalScrollView>
+
+                    <ImageButton
+                        android:id="@+id/addIcon"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="@string/new_folder"
+                        android:padding="9dp"
+                        android:src="@drawable/ic_add"
+                        app:tint="@color/text_primary" />
+
+                    <ImageButton
+                        android:id="@+id/browserSearch"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="@string/search_hint"
+                        android:padding="9dp"
+                        android:src="@drawable/ic_search"
+                        app:tint="@color/text_primary" />
+
+                    <ImageButton
+                        android:id="@+id/browserOverflow"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="@string/menu_more"
+                        android:padding="9dp"
+                        android:src="@drawable/ic_more"
+                        app:tint="@color/text_primary" />
                 </LinearLayout>
 
                 <LinearLayout
@@ -285,9 +307,9 @@
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingStart="16dp"
-                    android:paddingTop="2dp"
-                    android:paddingEnd="16dp"
-                    android:paddingBottom="8dp">
+                    android:paddingTop="0dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="6dp">
 
                     <TextView
                         android:id="@+id/itemCount"
@@ -302,7 +324,13 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:background="?attr/selectableItemBackgroundBorderless"
-                        android:padding="6dp"
+                        android:drawableEnd="@drawable/ic_chevron"
+                        android:drawablePadding="2dp"
+                        android:gravity="center_vertical"
+                        android:paddingStart="6dp"
+                        android:paddingTop="6dp"
+                        android:paddingEnd="2dp"
+                        android:paddingBottom="6dp"
                         android:text="@string/sort_date"
                         android:textColor="@color/nakl_blue"
                         android:textSize="12sp" />

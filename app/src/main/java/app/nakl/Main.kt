@@ -178,7 +178,9 @@ class Main : AppCompatActivity() {
     findViewById<ImageButton>(R.id.shareIcon).setOnClickListener { shareSelection() }
     findViewById<View>(R.id.storageCard).setOnClickListener { showBrowser(root) }
     findViewById<ImageButton>(R.id.overflowIcon).setOnClickListener { overflow(it) }
-    findViewById<ImageButton>(R.id.sourceIcon).setOnClickListener { sourcesDialog() }
+    findViewById<ImageButton>(R.id.addIcon).setOnClickListener { fabMenu() }
+    findViewById<ImageButton>(R.id.browserSearch).setOnClickListener { search() }
+    findViewById<ImageButton>(R.id.browserOverflow).setOnClickListener { overflow(it) }
     fab.setOnClickListener { fabMenu() }
 
     homeRefresh.setOnRefreshListener { startScan(true) }
@@ -279,6 +281,7 @@ class Main : AppCompatActivity() {
 
   private fun render() {
     val home = mode == Mode.HOME
+    findViewById<View>(R.id.header).visibility = if (home) View.VISIBLE else View.GONE
     titleView.visibility = if (home) View.VISIBLE else View.GONE
     backIcon.visibility = if (home) View.GONE else View.VISIBLE
     homeRefresh.visibility = if (home) View.VISIBLE else View.GONE
@@ -382,7 +385,7 @@ class Main : AppCompatActivity() {
       }
     } else {
       val rel = l.removePrefix(root).trim('/')
-      items.add(getString(R.string.home) to root)
+      items.add(getString(R.string.all_files) to root)
       var acc = root
       for (seg in rel.split('/')) {
         if (seg.isEmpty()) continue
@@ -393,21 +396,22 @@ class Main : AppCompatActivity() {
     crumbsBar.removeAllViews()
     items.forEachIndexed { i, pair ->
       if (i > 0) crumbsBar.addView(TextView(this).apply {
-        text = "/"
-        textSize = 13f
+        text = "\u203A"
+        textSize = 15f
         setTextColor(getColor(R.color.crumb_sep))
-        setPadding(2, 0, 2, 0)
+        setPadding(3, 0, 3, 0)
       })
       val last = i == items.size - 1
       crumbsBar.addView(TextView(this).apply {
         text = pair.first
-        textSize = 13f
-        setTextColor(getColor(if (last) R.color.nakl_blue_light else R.color.crumb_text))
-        setPadding(10, 12, 10, 12)
+        textSize = 14f
+        setTextColor(getColor(if (last) R.color.text_primary else R.color.crumb_text))
+        setTypeface(typeface, if (last) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+        setPadding(6, 12, 6, 12)
         if (!last) setOnClickListener { showBrowser(pair.second) }
       })
     }
-    crumbScroll.post { crumbScroll.fullScroll(View.FOCUS_RIGHT) }
+    crumbScroll.post { crumbScroll.fullScroll(View.FOCUS_LEFT) }
   }
 
   // ---------------- loading ----------------
@@ -1742,6 +1746,7 @@ class Main : AppCompatActivity() {
     popup.menuInflater.inflate(R.menu.menu_main, popup.menu)
     popup.setOnMenuItemClickListener { item ->
       when (item.itemId) {
+        R.id.m_sources -> sourcesDialog()
         R.id.m_shizuku -> connect()
         R.id.m_images_pdf -> imagesPdf()
         R.id.m_text_pdf -> textPdf()
