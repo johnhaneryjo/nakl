@@ -83,10 +83,13 @@ class Main : AppCompatActivity() {
   private lateinit var homeRefresh: SwipeRefreshLayout
   private lateinit var catGrid: LinearLayout
   private lateinit var sections: LinearLayout
-  private lateinit var usedText: TextView
-  private lateinit var totalText: TextView
-  private lateinit var storageBar: LinearProgressIndicator
+  private lateinit var storageRight: TextView
   private lateinit var storageSub: TextView
+  private lateinit var barSegments: LinearLayout
+  private lateinit var legend: LinearLayout
+  private lateinit var folderGrid: LinearLayout
+  private lateinit var scanOverlay: View
+  private lateinit var scanCount: TextView
   private lateinit var listContainer: View
   private lateinit var crumbScroll: HorizontalScrollView
   private lateinit var crumbsBar: LinearLayout
@@ -127,10 +130,17 @@ class Main : AppCompatActivity() {
     homeRefresh = findViewById(R.id.homeRefresh)
     catGrid = findViewById(R.id.catGrid)
     sections = findViewById(R.id.sections)
-    usedText = findViewById(R.id.usedText)
-    totalText = findViewById(R.id.totalText)
-    storageBar = findViewById(R.id.storageBar)
+    storageRight = findViewById(R.id.storageRight)
     storageSub = findViewById(R.id.storageSub)
+    barSegments = findViewById(R.id.barSegments)
+    legend = findViewById(R.id.legend)
+    folderGrid = findViewById(R.id.folderGrid)
+    scanOverlay = findViewById(R.id.scanOverlay)
+    scanCount = findViewById(R.id.scanCount)
+    findViewById<View>(R.id.scanSkip).setOnClickListener {
+      scanOverlay.visibility = View.GONE
+      fab.visibility = if (mode == Mode.HOME) View.GONE else View.VISIBLE
+    }
     listContainer = findViewById(R.id.listContainer)
     crumbScroll = findViewById(R.id.crumbScroll)
     crumbsBar = findViewById(R.id.breadcrumbs)
@@ -196,7 +206,7 @@ class Main : AppCompatActivity() {
   override fun onResume() {
     super.onResume()
     if (mode == Mode.HOME) {
-      refreshStorage()
+      buildStorageBar()
       updateCounts()
     } else {
       refreshCurrent()
@@ -253,7 +263,8 @@ class Main : AppCompatActivity() {
     listContainer.visibility = if (home) View.GONE else View.VISIBLE
     fab.visibility = if (home) View.GONE else View.VISIBLE
     if (home) {
-      refreshStorage()
+      buildStorageBar()
+      buildFolderGrid()
       buildCategoryGrid()
       buildSections()
     }
@@ -1312,12 +1323,22 @@ class Main : AppCompatActivity() {
     scanning = true
     if (scan == null) loadCachedScan()
     updateCounts()
+    val firstRun = scan == null
+    if (firstRun) {
+      scanCount.text = "0"
+      scanOverlay.visibility = View.VISIBLE
+      fab.visibility = View.GONE
+    }
     scanExec.execute {
       val roots = ArrayList<String>()
       roots.add(root)
       for (p in storageSources()) if (!roots.contains(p.second)) roots.add(p.second)
       val res = try {
-        Scanner.scan(roots)
+        Scanner.scan(roots, 400) { n ->
+          runOnUiThread {
+            if (scanOverlay.visibility == View.VISIBLE) scanCount.text = fmtCount(n)
+          }
+        }
       } catch (t: Throwable) {
         ScanResult()
       }
@@ -1332,9 +1353,26 @@ class Main : AppCompatActivity() {
       runOnUiThread {
         scanning = false
         homeRefresh.isRefreshing = false
+        scanOverlay.visibility = View.GONE
+        fab.visibility = if (mode == Mode.HOME) View.GONE else View.VISIBLE
         updateCounts()
+        buildStorageBar()
+        buildFolderGrid()
       }
     }
+  }
+
+  private fun fmtCount(n: Int): String {
+    val s = n.toString()
+    if (s.length <= 3) return s
+    val sb = StringBuilder()
+    var count = 0
+    for (i in s.indices.reversed()) {
+      sb.append(s[i])
+      count++
+      if (count % 3 == 0 && i > 0) sb.append(',')
+    }
+    return sb.reverse().toString()
   }
 
   private fun updateCounts() {
@@ -1579,18 +1617,99 @@ class Main : AppCompatActivity() {
     buildSections()
   }
 
-  private fun refreshStorage() {
+  private fun buildStorageBar() {
     try {
       val st = StatFs(root)
       val total = st.blockCountLong * st.blockSizeLong
       val free = st.availableBlocksLong * st.blockSizeLong
       val used = (total - free).coerceAtLeast(0L)
-      usedText.text = fmtSizeShort(used)
-      totalText.text = fmtSizeShort(total)
-      storageBar.max = 1000
-      storageBar.progress = if (total > 0) ((used * 1000) / total).toInt() else 0
-      storageSub.text = getString(R.string.storage_sub, fmtSizeShort(free), fmtSizeShort(total))
+      storageRight.text = getString(R.string.storage_used_of, fmtSizeShort(used), fmtSizeShort(total))
+      storageSub.text = getString(R.string.free_of, fmtSizeShort(free))
+      barSegments.removeAllViews()
+      legend.removeAllViews()
+      val cats = listOf(Cat.PHOTOS, Cat.VIDEOS, Cat.AUDIO, Cat.DOCS, Cat.APK, Cat.ARCHIVES)
+      var accounted = 0L
+      for (c in cats) {
+        val sz = scan?.sizes?.get(c) ?: 0L
+        if (sz <= 0L) continue
+        accounted += sz
+        addSegment(sz.toFloat(), getColor(c.colorRes))
+      }
+      val other = (used - accounted).coerceAtLeast(0L)
+      if (other > 0L) addSegment(other.toFloat(), getColor(R.color.crumb_sep))
+      if (barSegments.childCount == 0) addSegment(1f, getColor(R.color.nakl_blue))
+      for (c in listOf(Cat.PHOTOS, Cat.VIDEOS, Cat.DOCS)) {
+        val sz = scan?.sizes?.get(c) ?: 0L
+        if (sz <= 0L) continue
+        val row = LinearLayout(this).apply {
+          orientation = LinearLayout.HORIZONTAL
+          gravity = Gravity.CENTER_VERTICAL
+          setPadding(0, 0, dp(14f).toInt(), 0)
+        }
+        val dot = View(this)
+        val lp = LinearLayout.LayoutParams(dp(8f).toInt(), dp(8f).toInt())
+        lp.marginEnd = dp(6f).toInt()
+        dot.layoutParams = lp
+        dot.background = GradientDrawable().apply {
+          shape = GradientDrawable.OVAL
+          setColor(getColor(c.colorRes))
+        }
+        row.addView(dot)
+        row.addView(TextView(this).apply {
+          text = getString(c.labelRes) + " " + fmtSizeShort(sz)
+          textSize = 11f
+          setTextColor(getColor(R.color.text_secondary))
+        })
+        legend.addView(row)
+      }
     } catch (t: Throwable) {
+    }
+  }
+
+  private fun addSegment(weight: Float, color: Int) {
+    val v = View(this)
+    v.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, weight)
+    v.setBackgroundColor(color)
+    barSegments.addView(v)
+  }
+
+  private fun buildFolderGrid() {
+    if (folderGrid.childCount > 0) return
+    val dirs = try {
+      File(root).listFiles()
+        ?.filter { it.isDirectory && !it.name.startsWith(".") }
+        ?.sortedBy { it.name.lowercase() }
+        ?: emptyList()
+    } catch (t: Throwable) {
+      emptyList()
+    }
+    if (dirs.isEmpty()) return
+    var row: LinearLayout? = null
+    for ((i, d) in dirs.withIndex()) {
+      if (i % 3 == 0) {
+        val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        folderGrid.addView(r)
+        row = r
+      }
+      val card = layoutInflater.inflate(R.layout.folder_card, folderGrid, false)
+      card.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+      card.findViewById<TextView>(R.id.folderName).text = d.name
+      val n = try {
+        d.list()?.size ?: 0
+      } catch (t: Throwable) {
+        0
+      }
+      card.findViewById<TextView>(R.id.folderCount).text = getString(R.string.items_count_dir, n)
+      card.setOnClickListener { showBrowser(d.absolutePath) }
+      row?.addView(card)
+    }
+    val rem = dirs.size % 3
+    if (rem != 0) {
+      for (i in 0 until (3 - rem)) {
+        val spacer = View(this)
+        spacer.layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+        row?.addView(spacer)
+      }
     }
   }
 
@@ -1636,7 +1755,7 @@ class Main : AppCompatActivity() {
   }
 
   private val accents = intArrayOf(
-    0xFF3D7BF7.toInt(), 0xFF34D399.toInt(), 0xFFA78BFA.toInt(),
+    0xFF35D07F.toInt(), 0xFF4FA8FF.toInt(), 0xFFA78BFA.toInt(),
     0xFFF59E0B.toInt(), 0xFFF472B6.toInt()
   )
 
@@ -1644,7 +1763,6 @@ class Main : AppCompatActivity() {
     val c = accents[accent.coerceIn(0, accents.size - 1)]
     try {
       fab.backgroundTintList = ColorStateList.valueOf(c)
-      storageBar.setIndicatorColor(c)
     } catch (t: Throwable) {
     }
   }
@@ -1761,7 +1879,7 @@ class Main : AppCompatActivity() {
               }
               val fr = freed
               runOnUiThread {
-                snack(getString(R.string.junk_done, fmtSize(fr)))
+                showCleanDone(fr)
                 refreshCurrent()
               }
             }
@@ -1836,6 +1954,35 @@ class Main : AppCompatActivity() {
     } catch (t: Throwable) {
     }
     return null
+  }
+
+  private fun showCleanDone(freed: Long) {
+    val box = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+      gravity = Gravity.CENTER_HORIZONTAL
+      setPadding(dp(24f).toInt(), dp(28f).toInt(), dp(24f).toInt(), dp(8f).toInt())
+    }
+    val check = ImageView(this)
+    check.layoutParams = LinearLayout.LayoutParams(dp(72f).toInt(), dp(72f).toInt())
+    check.setImageResource(R.drawable.ic_check)
+    check.imageTintList = ColorStateList.valueOf(getColor(R.color.nakl_blue))
+    box.addView(check)
+    box.addView(TextView(this).apply {
+      text = getString(R.string.clean_done)
+      textSize = 18f
+      setTextColor(getColor(R.color.text_primary))
+      setTypeface(typeface, android.graphics.Typeface.BOLD)
+      setPadding(0, dp(14f).toInt(), 0, dp(4f).toInt())
+    })
+    box.addView(TextView(this).apply {
+      text = getString(R.string.clean_done_sub, fmtSize(freed))
+      textSize = 13f
+      setTextColor(getColor(R.color.text_secondary))
+    })
+    MaterialAlertDialogBuilder(this)
+      .setView(box)
+      .setPositiveButton(R.string.ok, null)
+      .show()
   }
 
   private fun toggleWifi() {

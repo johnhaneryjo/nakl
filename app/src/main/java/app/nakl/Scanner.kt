@@ -5,12 +5,13 @@ import java.io.File
 class ScanResult {
   val counts = HashMap<Cat, Int>()
   val paths = HashMap<Cat, MutableList<String>>()
+  val sizes = HashMap<Cat, Long>()
 }
 
 object Scanner {
   private const val MAX_FILES = 150000
 
-  fun scan(roots: List<String>, maxPerCat: Int = 400): ScanResult {
+  fun scan(roots: List<String>, maxPerCat: Int = 400, onProgress: ((Int) -> Unit)? = null): ScanResult {
     val res = ScanResult()
     var seen = 0
     val stack = ArrayList<File>()
@@ -39,11 +40,18 @@ object Scanner {
           seen++
           val c = categoryOf(n) ?: continue
           res.counts[c] = (res.counts[c] ?: 0) + 1
+          res.sizes[c] = (res.sizes[c] ?: 0L) + try {
+            f.length()
+          } catch (t: Throwable) {
+            0L
+          }
           val l = res.paths.getOrPut(c) { ArrayList() }
           if (l.size < maxPerCat) l.add(f.absolutePath)
         }
       }
+      if (seen % 300 == 0) onProgress?.invoke(seen)
     }
+    onProgress?.invoke(seen)
     return res
   }
 

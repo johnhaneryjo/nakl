@@ -115,6 +115,15 @@
     <string name="accent_pink">وردي</string>
     <string name="pdf_pages">اتحفظ %1$d صفحة في %2$s</string>
     <string name="pdf_failed">مش قادر أعمل PDF من الصور دي</string>
+    <string name="storage_space">مساحة التخزين</string>
+    <string name="storage_used_of">%1$s من %2$s مستخدم</string>
+    <string name="all_folders">كل الملفات</string>
+    <string name="categories">الفئات</string>
+    <string name="scanning_title">بندور على ملفاتك…</string>
+    <string name="scanning_sub">بنجمع الأعداد والمساحات</string>
+    <string name="skip">تخطي</string>
+    <string name="clean_done">تم التنظيف</string>
+    <string name="clean_done_sub">%1$s اتحررت</string>
     <string name="show_hidden">إظهار الملفات المخفية</string>
     <string name="settings">إعدادات</string>
     <string name="about">عن التطبيق</string>
