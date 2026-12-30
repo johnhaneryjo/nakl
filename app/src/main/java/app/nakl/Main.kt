@@ -91,7 +91,6 @@ class Main : AppCompatActivity() {
   private lateinit var storageSub: TextView
   private lateinit var barSegments: LinearLayout
   private lateinit var legend: LinearLayout
-  private lateinit var folderGrid: LinearLayout
   private lateinit var scanOverlay: View
   private lateinit var scanCount: TextView
   private lateinit var itemCount: TextView
@@ -144,7 +143,6 @@ class Main : AppCompatActivity() {
     storageSub = findViewById(R.id.storageSub)
     barSegments = findViewById(R.id.barSegments)
     legend = findViewById(R.id.legend)
-    folderGrid = findViewById(R.id.folderGrid)
     scanOverlay = findViewById(R.id.scanOverlay)
     scanCount = findViewById(R.id.scanCount)
     itemCount = findViewById(R.id.itemCount)
@@ -288,7 +286,6 @@ class Main : AppCompatActivity() {
     fab.visibility = if (home) View.GONE else View.VISIBLE
     if (home) {
       buildStorageBar()
-      buildFolderGrid()
       buildCategoryGrid()
       buildSections()
     }
@@ -1408,7 +1405,6 @@ class Main : AppCompatActivity() {
         fab.visibility = if (mode == Mode.HOME) View.GONE else View.VISIBLE
         updateCounts()
         buildStorageBar()
-        buildFolderGrid()
       }
     }
   }
@@ -1505,6 +1501,12 @@ class Main : AppCompatActivity() {
         Row(p.first, sub, R.drawable.ic_sdcard, R.color.tint_doc, { showBrowser(p.second) }, null)
       )
     }
+    sourceRows.add(
+      Row(
+        getString(R.string.all_folders), root, R.drawable.ic_folder, R.color.tint_folder,
+        { showBrowser(root) }, null
+      )
+    )
     sourceRows.add(
       Row(
         getString(R.string.shizuku_state),
@@ -1697,7 +1699,8 @@ class Main : AppCompatActivity() {
         addSegment(sz.toFloat(), getColor(c.colorRes))
       }
       val other = (used - accounted).coerceAtLeast(0L)
-      if (other > 0L) addSegment(other.toFloat(), getColor(R.color.crumb_sep))
+      if (other > 0L) addSegment(other.toFloat(), getColor(R.color.tint_file))
+      if (free > 0L) addSegment(free.toFloat(), getColor(R.color.track))
       if (barSegments.childCount == 0) addSegment(1f, getColor(R.color.nakl_blue))
       for (c in listOf(Cat.PHOTOS, Cat.VIDEOS, Cat.DOCS)) {
         val sz = scan?.sizes?.get(c) ?: 0L
@@ -1733,48 +1736,6 @@ class Main : AppCompatActivity() {
     v.setBackgroundColor(color)
     barSegments.addView(v)
   }
-
-  private fun buildFolderGrid() {
-    if (folderGrid.childCount > 0) return
-    val dirs = try {
-      File(root).listFiles()
-        ?.filter { it.isDirectory && !it.name.startsWith(".") }
-        ?.sortedBy { it.name.lowercase() }
-        ?: emptyList()
-    } catch (t: Throwable) {
-      emptyList()
-    }
-    if (dirs.isEmpty()) return
-    var row: LinearLayout? = null
-    for ((i, d) in dirs.withIndex()) {
-      if (i % 3 == 0) {
-        val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        folderGrid.addView(r)
-        row = r
-      }
-      val card = layoutInflater.inflate(R.layout.folder_card, folderGrid, false)
-      card.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-      card.findViewById<TextView>(R.id.folderName).text = d.name
-      val n = try {
-        d.list()?.size ?: 0
-      } catch (t: Throwable) {
-        0
-      }
-      card.findViewById<TextView>(R.id.folderCount).text = getString(R.string.items_count_dir, n)
-      card.setOnClickListener { showBrowser(d.absolutePath) }
-      row?.addView(card)
-    }
-    val rem = dirs.size % 3
-    if (rem != 0) {
-      for (i in 0 until (3 - rem)) {
-        val spacer = View(this)
-        spacer.layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
-        row?.addView(spacer)
-      }
-    }
-  }
-
-  // ---------------- menus ----------------
 
   private fun overflow(anchor: View) {
     val popup = PopupMenu(this, anchor)

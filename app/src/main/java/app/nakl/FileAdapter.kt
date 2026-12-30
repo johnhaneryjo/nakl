@@ -140,13 +140,17 @@ class FileAdapter(
       ContextCompat.getColor(ctx, if (sel) R.color.sel_bg else R.color.card_bg2)
     )
 
-    h.itemView.setOnClickListener {
+    val tap = View.OnClickListener {
       if (selectionMode) toggle(e) else onClick(e)
     }
-    h.itemView.setOnLongClickListener {
+    val hold = View.OnLongClickListener {
       if (selectionMode) toggle(e) else onLongClick(e)
       true
     }
+    h.itemView.setOnClickListener(tap)
+    h.itemView.setOnLongClickListener(hold)
+    h.tile.setOnClickListener(tap)
+    h.tile.setOnLongClickListener(hold)
   }
 
   private fun dp(ctx: android.content.Context, v: Int): Int =

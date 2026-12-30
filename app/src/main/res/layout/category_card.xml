@@ -8,7 +8,7 @@
     android:clickable="true"
     android:focusable="true"
     app:cardBackgroundColor="@color/card_bg"
-    app:cardCornerRadius="20dp"
+    app:cardCornerRadius="22dp"
     app:cardElevation="0dp"
     app:rippleColor="@color/ripple">
 
@@ -37,6 +37,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
             android:ellipsize="end"
+            android:gravity="start"
             android:maxLines="1"
             android:textColor="@color/text_primary"
             android:textSize="13sp"
@@ -47,6 +48,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
+            android:gravity="start"
             android:textColor="@color/text_secondary"
             android:textSize="11sp" />
     </LinearLayout>
