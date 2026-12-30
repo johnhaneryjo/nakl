@@ -257,6 +257,17 @@
                     android:paddingEnd="6dp">
 
                     <ImageButton
+                        android:id="@+id/backIcon"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="@string/up"
+                        android:padding="9dp"
+                        android:src="@drawable/ic_arrow_back"
+                        android:visibility="gone"
+                        app:tint="@color/text_primary" />
+
+                    <ImageButton
                         android:id="@+id/sourceIcon"
                         android:layout_width="40dp"
                         android:layout_height="40dp"

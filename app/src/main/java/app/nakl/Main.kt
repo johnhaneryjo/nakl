@@ -97,6 +97,8 @@ class Main : AppCompatActivity() {
   private lateinit var itemCount: TextView
   private lateinit var sortLabel: TextView
   private lateinit var shizukuBanner: View
+  private lateinit var titleView: TextView
+  private lateinit var backIcon: View
   private var sortMode = 0
   private lateinit var listContainer: View
   private lateinit var crumbScroll: HorizontalScrollView
@@ -147,6 +149,9 @@ class Main : AppCompatActivity() {
     scanCount = findViewById(R.id.scanCount)
     itemCount = findViewById(R.id.itemCount)
     sortLabel = findViewById(R.id.sortLabel)
+    titleView = findViewById(R.id.title)
+    backIcon = findViewById(R.id.backIcon)
+    backIcon.setOnClickListener { if (up()) { buildCrumbs(); loadBrowser() } else showHome() }
     shizukuBanner = findViewById(R.id.shizukuBanner)
     shizukuBanner.setOnClickListener { connect() }
     sortLabel.setOnClickListener { sortMenu(it) }
@@ -276,6 +281,8 @@ class Main : AppCompatActivity() {
 
   private fun render() {
     val home = mode == Mode.HOME
+    titleView.visibility = if (home) View.VISIBLE else View.GONE
+    backIcon.visibility = if (home) View.GONE else View.VISIBLE
     homeRefresh.visibility = if (home) View.VISIBLE else View.GONE
     listContainer.visibility = if (home) View.GONE else View.VISIBLE
     fab.visibility = if (home) View.GONE else View.VISIBLE
