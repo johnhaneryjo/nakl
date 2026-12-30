@@ -68,7 +68,7 @@ class Main : AppCompatActivity() {
   private var mode = Mode.HOME
   private var kind = ListKind.BROWSER
   private var loc = ""
-  private var clip: String? = null
+  private val clipList = ArrayList<String>()
   private var move = false
   private var remote: IShell? = null
   private var action: ActionMode? = null
@@ -100,6 +100,9 @@ class Main : AppCompatActivity() {
   private lateinit var fileAdapter: FileAdapter
 
   private val io = Executors.newSingleThreadExecutor()
+  private val scanExec = Executors.newSingleThreadExecutor()
+  private var accent = 0
+  private var wifi: WifiServer? = null
 
   private val conn = object : ServiceConnection {
     override fun onServiceConnected(n: ComponentName, b: IBinder) {
@@ -116,6 +119,7 @@ class Main : AppCompatActivity() {
   override fun onCreate(b: Bundle?) {
     super.onCreate(b)
     setContentView(R.layout.activity_main)
+    window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
     prefs = getSharedPreferences("nakl", MODE_PRIVATE)
     loc = prefs.getString("lastLoc", root) ?: root
     if (!File(loc.substringBefore("!/")).exists()) loc = root
@@ -137,14 +141,16 @@ class Main : AppCompatActivity() {
     bottomNav = findViewById(R.id.bottomNav)
     fab = findViewById(R.id.fab)
 
-    fileAdapter = FileAdapter({ open(it) }, { pick(it) })
+    fileAdapter = FileAdapter({ open(it) }, { pick(it) }, { n -> onSelectionChanged(n) })
     list = findViewById<RecyclerView>(R.id.list).apply {
       layoutManager = LinearLayoutManager(this@Main)
       adapter = fileAdapter
-      itemAnimator = null
+      itemAnimator = androidx.recyclerview.widget.DefaultItemAnimator()
     }
 
     findViewById<ImageButton>(R.id.searchIcon).setOnClickListener { search() }
+    findViewById<ImageButton>(R.id.shareIcon).setOnClickListener { shareSelection() }
+    findViewById<View>(R.id.storageCard).setOnClickListener { showBrowser(root) }
     findViewById<ImageButton>(R.id.overflowIcon).setOnClickListener { overflow(it) }
     findViewById<ImageButton>(R.id.sourceIcon).setOnClickListener { sourcesDialog() }
     fab.setOnClickListener { fabMenu() }
@@ -176,6 +182,13 @@ class Main : AppCompatActivity() {
       }
     }
     bottomNav.menu.findItem(R.id.tab_files)?.isChecked = true
+    accent = prefs.getInt("accent", 0)
+    applyAccent()
+    try {
+      Shizuku.addRequestPermissionResultListener(permissionListener)
+      Shizuku.addBinderReceivedListenerSticky(binderListener)
+    } catch (t: Throwable) {
+    }
     autoShizuku()
     showHome()
   }
@@ -191,8 +204,29 @@ class Main : AppCompatActivity() {
   }
 
   override fun onDestroy() {
+    try {
+      Shizuku.removeRequestPermissionResultListener(permissionListener)
+      Shizuku.removeBinderReceivedListener(binderListener)
+    } catch (t: Throwable) {
+    }
     closeArchive()
+    wifi?.stop()
     super.onDestroy()
+  }
+
+  private val permissionListener = Shizuku.OnRequestPermissionResultListener { _, grantResult ->
+    if (grantResult == PackageManager.PERMISSION_GRANTED) {
+      bind()
+    } else {
+      snack(getString(R.string.shizuku_allow))
+    }
+  }
+
+  private val binderListener = Shizuku.OnBinderReceivedListener {
+    try {
+      if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) bind()
+    } catch (t: Throwable) {
+    }
   }
 
   override fun onBackPressed() {
@@ -373,8 +407,19 @@ class Main : AppCompatActivity() {
         if (done != null) {
           submit(done, R.string.empty_folder)
         } else {
-          submit(emptyList(), R.string.empty_folder)
-          snack(getString(R.string.err_read, err ?: ""))
+          val denied = (err ?: "").contains("Permission denied", ignoreCase = true) ||
+            (err ?: "").contains("EACCES", ignoreCase = true)
+          submit(emptyList(), if (denied) R.string.no_access else R.string.empty_folder)
+          if (denied && remote == null) {
+            val bar = Snackbar.make(findViewById(R.id.root), getString(R.string.shizuku_needed), Snackbar.LENGTH_INDEFINITE)
+            bar.setBackgroundTint(getColor(R.color.card_bg))
+            bar.setTextColor(getColor(R.color.text_primary))
+            bar.setActionTextColor(getColor(R.color.nakl_blue_light))
+            bar.setAction("Shizuku") { connect() }
+            bar.show()
+          } else {
+            snack(getString(R.string.err_read, err ?: ""))
+          }
         }
       }
     }
@@ -693,56 +738,81 @@ class Main : AppCompatActivity() {
 
   private fun pick(e: Entry) {
     if (e.isUp) return
-    action?.finish()
-    val inArchive = e.path.contains("!/")
+    fileAdapter.startSelection(e)
+    if (action == null) startSelectionMode()
+  }
+
+  private fun onSelectionChanged(count: Int) {
+    val a = action
+    if (count == 0) {
+      a?.finish()
+      return
+    }
+    a?.setTitle(getString(R.string.select_count, count))
+    a?.invalidate()
+  }
+
+  private fun startSelectionMode() {
     action = startSupportActionMode(object : ActionMode.Callback {
       override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
         mode.menuInflater.inflate(R.menu.menu_context, menu)
-        if (e.isUp) return false
-        if (inArchive) {
-          menu.findItem(R.id.act_copy).isVisible = false
-          menu.findItem(R.id.act_cut).isVisible = false
-          menu.findItem(R.id.act_rename).isVisible = false
-          menu.findItem(R.id.act_compress).isVisible = false
-          menu.findItem(R.id.act_share).isVisible = false
-          menu.findItem(R.id.act_delete).isVisible = false
-        } else {
-          menu.findItem(R.id.act_compress).isVisible = true
-          menu.findItem(R.id.act_extract).isVisible = false
-        }
-        mode.title = e.name
+        val inArchive = loc.contains("!/")
+        menu.findItem(R.id.act_extract).isVisible = inArchive
+        menu.findItem(R.id.act_copy).isVisible = !inArchive
+        menu.findItem(R.id.act_cut).isVisible = !inArchive
+        menu.findItem(R.id.act_rename).isVisible = !inArchive
+        menu.findItem(R.id.act_compress).isVisible = !inArchive
+        menu.findItem(R.id.act_share).isVisible = !inArchive
+        mode.setTitle(getString(R.string.select_count, fileAdapter.selectedEntries().size))
         return true
       }
 
       override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean = false
 
       override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+        val sel = fileAdapter.selectedEntries()
+        if (sel.isEmpty()) {
+          mode.finish()
+          return true
+        }
         when (item.itemId) {
-          R.id.act_copy -> setClip(e, false)
-          R.id.act_cut -> setClip(e, true)
+          R.id.act_copy -> {
+            setClip(sel, false)
+            mode.finish()
+          }
+          R.id.act_cut -> {
+            setClip(sel, true)
+            mode.finish()
+          }
           R.id.act_share -> {
             mode.finish()
-            if (inArchive) openArchiveEntry(e) else send(e.path, Intent.ACTION_SEND)
+            shareEntries(sel)
           }
           R.id.act_delete -> {
             mode.finish()
-            confirmDelete(e)
+            confirmDelete(sel)
           }
           R.id.act_rename -> {
-            mode.finish()
-            rename(e)
+            if (sel.size == 1) {
+              mode.finish()
+              rename(sel[0])
+            }
           }
           R.id.act_compress -> {
             mode.finish()
-            compress(e)
+            compress(sel)
           }
           R.id.act_info -> {
-            mode.finish()
-            info(e)
+            if (sel.size == 1) {
+              mode.finish()
+              info(sel[0])
+            }
           }
           R.id.act_extract -> {
-            mode.finish()
-            chooseExtract(e)
+            if (sel.size == 1) {
+              mode.finish()
+              chooseExtract(sel[0])
+            }
           }
           else -> return false
         }
@@ -751,41 +821,43 @@ class Main : AppCompatActivity() {
 
       override fun onDestroyActionMode(mode: ActionMode) {
         action = null
+        fileAdapter.clearSelection()
       }
     })
   }
 
-  private fun setClip(e: Entry, cut: Boolean) {
-    clip = e.path
+  private fun setClip(items: List<Entry>, cut: Boolean) {
+    clipList.clear()
+    for (e in items) if (!e.path.contains("!/")) clipList.add(e.path)
     move = cut
-    action?.finish()
+    if (clipList.isEmpty()) {
+      snack(getString(R.string.err_generic))
+      return
+    }
     snack(getString(if (cut) R.string.cut_done else R.string.copy_done))
   }
 
   private fun paste() {
-    val src = clip ?: return
+    if (clipList.isEmpty()) return
     val dest = if (loc.contains("!/")) archiveFile?.let { File(it).parent } ?: root else loc
-    val to = "$dest/${File(src).name}"
-    if ("$dest/".startsWith("$src/")) {
-      snack(getString(R.string.err_self_paste))
-      return
-    }
-    if (File(to).exists()) {
-      snack(getString(R.string.err_exists))
-      return
-    }
+    val sources = ArrayList(clipList)
     val moving = move
     snack(getString(R.string.working))
     io.execute {
-      val r = if (moving) sh("mv", src, to) else sh("cp", "-r", src, to)
-      runOnUiThread {
-        if (r.startsWith("ERR:")) {
-          snack(r)
-        } else {
-          if (moving) clip = null
-          snack(getString(R.string.done))
-          refreshCurrent()
+      var failed = 0
+      for (src in sources) {
+        val to = "$dest/${File(src).name}"
+        if ("$dest/".startsWith("$src/") || File(to).exists()) {
+          failed++
+          continue
         }
+        val r = if (moving) sh("mv", src, to) else sh("cp", "-r", src, to)
+        if (r.startsWith("ERR:")) failed++
+      }
+      runOnUiThread {
+        if (moving && failed == 0) clipList.clear()
+        if (failed == 0) snack(getString(R.string.done)) else snack(getString(R.string.err_exists))
+        refreshCurrent()
       }
     }
   }
@@ -850,18 +922,25 @@ class Main : AppCompatActivity() {
       .show()
   }
 
-  private fun confirmDelete(e: Entry) {
+  private fun confirmDelete(items: List<Entry>) {
+    val label = if (items.size == 1) items[0].name else getString(R.string.select_count, items.size)
     MaterialAlertDialogBuilder(this)
-      .setMessage(getString(R.string.delete_q, e.name))
+      .setMessage(getString(R.string.delete_q, label))
       .setPositiveButton(R.string.delete_yes) { _, _ ->
         snack(getString(R.string.working))
         io.execute {
-          val r = sh("rm", "-rf", e.path)
-          runOnUiThread {
-            if (r.startsWith("ERR:")) snack(r) else {
-              snack(getString(R.string.deleted))
-              refreshCurrent()
+          var failed = 0
+          for (e in items) {
+            if (e.path.contains("!/")) {
+              failed++
+              continue
             }
+            val r = sh("rm", "-rf", e.path)
+            if (r.startsWith("ERR:")) failed++
+          }
+          runOnUiThread {
+            if (failed == 0) snack(getString(R.string.deleted)) else snack(getString(R.string.err_generic))
+            refreshCurrent()
           }
         }
       }
@@ -907,8 +986,9 @@ class Main : AppCompatActivity() {
     return sum
   }
 
-  private fun compress(e: Entry) {
-    val target = File(File(e.path).parentFile, e.name + ".zip")
+  private fun compress(items: List<Entry>) {
+    val first = items[0]
+    val target = File(File(first.path).parentFile, (if (items.size == 1) first.name else "nakl_archive") + ".zip")
     if (target.exists()) {
       snack(getString(R.string.err_exists))
       return
@@ -918,7 +998,6 @@ class Main : AppCompatActivity() {
       var error: String? = null
       try {
         ZipOutputStream(target.outputStream().buffered()).use { zos ->
-          val baseFile = File(e.path)
           fun add(f: File, name: String) {
             if (f.isDirectory) {
               val kids = f.listFiles()
@@ -934,7 +1013,11 @@ class Main : AppCompatActivity() {
               zos.closeEntry()
             }
           }
-          add(baseFile, baseFile.name)
+          for (e in items) {
+            if (e.path.contains("!/")) continue
+            val f = File(e.path)
+            add(f, f.name)
+          }
         }
       } catch (t: Throwable) {
         error = t.message ?: t.toString()
@@ -951,9 +1034,53 @@ class Main : AppCompatActivity() {
     }
   }
 
+  private fun shareEntries(items: List<Entry>) {
+    if (items.size == 1) {
+      send(items[0].path, Intent.ACTION_SEND)
+      return
+    }
+    try {
+      val uris = ArrayList<Uri>()
+      for (e in items) {
+        if (e.path.contains("!/")) continue
+        val f = File(e.path)
+        if (!f.canRead()) continue
+        uris.add(FileProvider.getUriForFile(this, "$packageName.files", f))
+      }
+      if (uris.isEmpty()) {
+        snack(getString(R.string.err_open))
+        return
+      }
+      val i = Intent(Intent.ACTION_SEND_MULTIPLE)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        .setType("*/*")
+        .putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+      startActivity(Intent.createChooser(i, getString(R.string.share)))
+    } catch (t: Throwable) {
+      snack(getString(R.string.err_open))
+    }
+  }
+
+  private fun shareSelection() {
+    val sel = fileAdapter.selectedEntries()
+    if (sel.isEmpty()) {
+      snack(getString(R.string.share_none))
+      return
+    }
+    shareEntries(sel)
+  }
+
   private fun send(path: String, actionName: String) {
     try {
-      val f = File(path)
+      var real = path
+      val check = File(path)
+      if (!check.canRead() && remote != null) {
+        val tmp = File(cacheDir, "open/${check.name}")
+        tmp.parentFile?.mkdirs()
+        val r = sh("cp", path, tmp.absolutePath)
+        if (!r.startsWith("ERR:") && tmp.exists()) real = tmp.absolutePath
+      }
+      val f = File(real)
       val uri = FileProvider.getUriForFile(this, "$packageName.files", f)
       val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extOf(f.name)) ?: "*/*"
       val i = Intent(actionName).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -1142,10 +1269,12 @@ class Main : AppCompatActivity() {
     try {
       val obj = JSONObject(raw)
       val res = ScanResult()
+      val counts = obj.optJSONObject("counts")
+      val paths = obj.optJSONObject("paths")
       for (c in Cat.values()) {
         if (c == Cat.APPS) continue
-        val arr = obj.optJSONArray(c.name) ?: continue
-        res.counts[c] = arr.length()
+        if (counts != null) res.counts[c] = counts.optInt(c.name, 0)
+        val arr = paths?.optJSONArray(c.name) ?: continue
         val list = ArrayList<String>()
         for (i in 0 until arr.length()) list.add(arr.getString(i))
         res.paths[c] = list
@@ -1159,12 +1288,17 @@ class Main : AppCompatActivity() {
   private fun saveScan(res: ScanResult, apps: Int) {
     try {
       val obj = JSONObject()
+      val counts = JSONObject()
+      val paths = JSONObject()
       for (c in Cat.values()) {
         if (c == Cat.APPS) continue
+        counts.put(c.name, res.counts[c] ?: 0)
         val arr = JSONArray()
         for (p in res.paths[c] ?: emptyList<String>()) arr.put(p)
-        obj.put(c.name, arr)
+        paths.put(c.name, arr)
       }
+      obj.put("counts", counts)
+      obj.put("paths", paths)
       prefs.edit().putString("scan", obj.toString()).putInt("apps", apps).apply()
     } catch (t: Throwable) {
     }
@@ -1178,7 +1312,7 @@ class Main : AppCompatActivity() {
     scanning = true
     if (scan == null) loadCachedScan()
     updateCounts()
-    io.execute {
+    scanExec.execute {
       val roots = ArrayList<String>()
       roots.add(root)
       for (p in storageSources()) if (!roots.contains(p.second)) roots.add(p.second)
@@ -1414,7 +1548,8 @@ class Main : AppCompatActivity() {
   }
 
   private fun addPinDialog() {
-    val f = File(loc.substringBefore("!/"))
+    val cur = File(loc.substringBefore("!/"))
+    val f = if (cur.isDirectory && cur.canRead()) cur else File(root)
     val dirs = ArrayList<String>()
     for (k in (f.listFiles() ?: emptyArray())) {
       if (k.isDirectory && !k.name.startsWith(".")) dirs.add(k.absolutePath)
@@ -1469,7 +1604,9 @@ class Main : AppCompatActivity() {
         R.id.m_shizuku -> connect()
         R.id.m_images_pdf -> imagesPdf()
         R.id.m_text_pdf -> textPdf()
-        R.id.m_update -> update()
+        R.id.m_junk -> junkClean()
+      R.id.m_wifi -> toggleWifi()
+      R.id.m_update -> update()
         R.id.m_settings -> settings()
         R.id.m_about -> about()
         else -> return@setOnMenuItemClickListener false
@@ -1483,7 +1620,7 @@ class Main : AppCompatActivity() {
     val popup = PopupMenu(this, fab)
     popup.menu.add(0, 1, 0, getString(R.string.new_folder))
     val pasteItem = popup.menu.add(0, 2, 1, getString(R.string.paste))
-    pasteItem.isEnabled = clip != null
+    pasteItem.isEnabled = clipList.isNotEmpty()
     if (loc.contains("!/")) {
       popup.menu.add(0, 3, 2, getString(R.string.extract_all))
     }
@@ -1498,6 +1635,20 @@ class Main : AppCompatActivity() {
     popup.show()
   }
 
+  private val accents = intArrayOf(
+    0xFF3D7BF7.toInt(), 0xFF34D399.toInt(), 0xFFA78BFA.toInt(),
+    0xFFF59E0B.toInt(), 0xFFF472B6.toInt()
+  )
+
+  private fun applyAccent() {
+    val c = accents[accent.coerceIn(0, accents.size - 1)]
+    try {
+      fab.backgroundTintList = ColorStateList.valueOf(c)
+      storageBar.setIndicatorColor(c)
+    } catch (t: Throwable) {
+    }
+  }
+
   private fun settings() {
     val box = MaterialCheckBox(this).apply {
       text = getString(R.string.show_hidden)
@@ -1505,9 +1656,42 @@ class Main : AppCompatActivity() {
     }
     val wrap = LinearLayout(this).apply {
       orientation = LinearLayout.VERTICAL
-      setPadding(dp(56f).toInt(), dp(28f).toInt(), dp(56f).toInt(), 0)
+      setPadding(dp(24f).toInt(), dp(16f).toInt(), dp(24f).toInt(), 0)
       addView(box)
     }
+    wrap.addView(TextView(this).apply {
+      text = getString(R.string.accent)
+      textSize = 13f
+      setTextColor(getColor(R.color.text_secondary))
+      setPadding(0, dp(14f).toInt(), 0, dp(8f).toInt())
+    })
+    val colors = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+    for ((i, c) in accents.withIndex()) {
+      val dot = View(this)
+      val lp = LinearLayout.LayoutParams(dp(34f).toInt(), dp(34f).toInt())
+      lp.marginEnd = dp(12f).toInt()
+      dot.layoutParams = lp
+      dot.background = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(c)
+        if (i == accent) setStroke(dp(3f).toInt(), 0xFFFFFFFF.toInt())
+      }
+      dot.setOnClickListener {
+        accent = i
+        prefs.edit().putInt("accent", i).apply()
+        applyAccent()
+        for (j in 0 until colors.childCount) {
+          val v = colors.getChildAt(j)
+          (v.background as? GradientDrawable)?.setStroke(
+            if (j == accent) dp(3f).toInt() else 0,
+            0xFFFFFFFF.toInt()
+          )
+        }
+      }
+      colors.addView(dot)
+    }
+    wrap.addView(colors)
+
     MaterialAlertDialogBuilder(this)
       .setTitle(R.string.settings)
       .setView(wrap)
@@ -1517,6 +1701,75 @@ class Main : AppCompatActivity() {
       }
       .setNegativeButton(R.string.cancel, null)
       .show()
+  }
+
+  private fun junkClean() {
+    snack(getString(R.string.junk_scanning))
+    scanExec.execute {
+      val found = ArrayList<File>()
+      var total = 0L
+      val cutoff = System.currentTimeMillis() - 1000L * 60 * 60 * 24 * 7
+      for (c in listOf(
+        File(root, "DCIM/.thumbnails"),
+        File(root, ".thumbnails"),
+        File(root, "Android/data/com.android.providers.media.module/cache")
+      )) {
+        if (c.exists()) {
+          found.add(c)
+          total += dirSize(c, 0)
+        }
+      }
+      for (name in listOf("", "Download", "Documents", "DCIM", "Pictures", "Movies", "Music")) {
+        val d = if (name.isEmpty()) File(root) else File(root, name)
+        val kids = d.listFiles() ?: continue
+        for (k in kids) {
+          if (k.isDirectory && !k.name.startsWith(".") && (k.list()?.isEmpty() == true)) {
+            if (!found.contains(k)) {
+              found.add(k)
+              total += 0
+            }
+          } else if (k.isFile) {
+            val n = k.name.lowercase()
+            val old = k.lastModified() < cutoff
+            if (k.length() == 0L || (old && (n.endsWith(".log") || n.endsWith(".tmp") || n.endsWith(".apk") || n.endsWith(".zip")))) {
+              if (!found.contains(k)) {
+                found.add(k)
+                total += k.length()
+              }
+            }
+          }
+        }
+      }
+      val items = found
+      val sum = total
+      runOnUiThread {
+        if (items.isEmpty()) {
+          snack(getString(R.string.junk_none))
+          return@runOnUiThread
+        }
+        MaterialAlertDialogBuilder(this)
+          .setTitle(R.string.junk)
+          .setMessage(getString(R.string.junk_confirm, items.size, fmtSize(sum)))
+          .setPositiveButton(R.string.junk) { _, _ ->
+            snack(getString(R.string.working))
+            scanExec.execute {
+              var freed = 0L
+              for (f in items) {
+                val sz = if (f.isDirectory) dirSize(f, 0) else f.length()
+                val r = if (f.isDirectory) sh("rm", "-rf", f.absolutePath) else sh("rm", "-f", f.absolutePath)
+                if (!r.startsWith("ERR:") || !f.exists()) freed += sz
+              }
+              val fr = freed
+              runOnUiThread {
+                snack(getString(R.string.junk_done, fmtSize(fr)))
+                refreshCurrent()
+              }
+            }
+          }
+          .setNegativeButton(R.string.cancel, null)
+          .show()
+      }
+    }
   }
 
   private fun about() {
@@ -1570,6 +1823,56 @@ class Main : AppCompatActivity() {
     }
   }
 
+  // ---------------- wifi transfer ----------------
+
+  private fun localIp(): String? {
+    try {
+      for (ni in java.net.NetworkInterface.getNetworkInterfaces()) {
+        if (!ni.isUp || ni.isLoopback) continue
+        for (a in ni.inetAddresses) {
+          if (!a.isLoopbackAddress && a is java.net.Inet4Address) return a.hostAddress
+        }
+      }
+    } catch (t: Throwable) {
+    }
+    return null
+  }
+
+  private fun toggleWifi() {
+    val running = wifi
+    if (running != null) {
+      running.stop()
+      wifi = null
+      snack(getString(R.string.wifi_stopped))
+      return
+    }
+    val dirAtStart = if (loc.contains("!/")) {
+      archiveFile?.let { File(it).parentFile?.absolutePath } ?: root
+    } else loc
+    val ip = localIp()
+    if (ip == null) {
+      snack(getString(R.string.wifi_no_net))
+      return
+    }
+    val srv = WifiServer(File(dirAtStart), 8080)
+    try {
+      srv.start()
+    } catch (t: Throwable) {
+      snack(getString(R.string.wifi_failed, t.message ?: ""))
+      return
+    }
+    wifi = srv
+    MaterialAlertDialogBuilder(this)
+      .setTitle(R.string.wifi)
+      .setMessage("http://$ip:8080\n\n" + dirAtStart)
+      .setPositiveButton(R.string.ok, null)
+      .setNeutralButton(R.string.wifi_stop) { _, _ ->
+        srv.stop()
+        wifi = null
+      }
+      .show()
+  }
+
   // ---------------- shizuku ----------------
 
   private fun autoShizuku() {
@@ -1618,7 +1921,11 @@ class Main : AppCompatActivity() {
     val f = File(folder, "nakl_${System.currentTimeMillis()}.pdf")
     f.outputStream().use { doc.writeTo(it) }
     doc.close()
-    return f.absolutePath
+    return try {
+      f.canonicalPath
+    } catch (t: Throwable) {
+      f.absolutePath
+    }
   }
 
   private fun imagesPdf() {
@@ -1627,24 +1934,20 @@ class Main : AppCompatActivity() {
     io.execute {
       var error: String? = null
       var path: String? = null
+      var pages = 0
       try {
-        val files = File(d).listFiles { f ->
-          extOf(f.name) in listOf("jpg", "jpeg", "png", "webp")
-        }?.sortedBy { it.name }
+        val files = File(d).listFiles { f -> extOf(f.name) in FileAdapter.IMAGE_EXT }?.sortedBy { it.name }
         if (files.isNullOrEmpty()) {
           error = getString(R.string.pdf_no_images)
         } else {
           val doc = PdfDocument()
-          files.forEachIndexed { i, f ->
-            val bmp = ImageDecoder.decodeBitmap(ImageDecoder.createSource(f)) { dec, info, _ ->
-              dec.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-              val side = maxOf(info.size.width, info.size.height)
-              if (side > 1600) dec.setTargetSampleSize(maxOf(1, side / 1600))
-            }
-            val page = doc.startPage(PdfDocument.PageInfo.Builder(595, 842, i + 1).create())
+          for (f in files) {
+            val bmp = decodeSampled(f) ?: continue
+            val page = doc.startPage(PdfDocument.PageInfo.Builder(595, 842, pages + 1).create())
             val s = minOf(595f / bmp.width, 842f / bmp.height)
             val w = bmp.width * s
             val h = bmp.height * s
+            page.canvas.drawColor(android.graphics.Color.WHITE)
             page.canvas.drawBitmap(
               bmp, null,
               RectF((595 - w) / 2f, (842 - h) / 2f, (595 + w) / 2f, (842 + h) / 2f),
@@ -1652,18 +1955,50 @@ class Main : AppCompatActivity() {
             )
             doc.finishPage(page)
             bmp.recycle()
+            pages++
           }
-          path = savePdf(doc)
+          if (pages == 0) {
+            doc.close()
+            error = getString(R.string.pdf_failed)
+          } else {
+            path = savePdf(doc)
+          }
         }
       } catch (t: Throwable) {
         error = t.message ?: t.toString()
       }
       val e = error
       val p = path
+      val n = pages
       runOnUiThread {
-        if (p != null) snack(getString(R.string.pdf_saved, p))
-        else snack(e ?: getString(R.string.err_generic))
+        if (p != null) snack(getString(R.string.pdf_pages, n, p))
+        else snack(e ?: getString(R.string.pdf_failed))
       }
+    }
+  }
+
+  private fun decodeSampled(f: File): android.graphics.Bitmap? {
+    try {
+      val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+      android.graphics.BitmapFactory.decodeFile(f.absolutePath, bounds)
+      if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+        var sample = 1
+        val side = maxOf(bounds.outWidth, bounds.outHeight)
+        while (side / sample > 1600) sample *= 2
+        val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+        val bmp = android.graphics.BitmapFactory.decodeFile(f.absolutePath, opts)
+        if (bmp != null) return bmp
+      }
+    } catch (t: Throwable) {
+    }
+    return try {
+      ImageDecoder.decodeBitmap(ImageDecoder.createSource(f)) { dec, info, _ ->
+        dec.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        val side = maxOf(info.size.width, info.size.height)
+        if (side > 1600) dec.setTargetSampleSize(maxOf(1, side / 1600))
+      }
+    } catch (t: Throwable) {
+      null
     }
   }
 
@@ -1723,7 +2058,10 @@ class Main : AppCompatActivity() {
   // ---------------- helpers ----------------
 
   private fun snack(msg: String) {
-    Snackbar.make(findViewById(R.id.root), msg, Snackbar.LENGTH_LONG).show()
+    val bar = Snackbar.make(findViewById(R.id.root), msg, Snackbar.LENGTH_LONG)
+    bar.setBackgroundTint(getColor(R.color.card_bg))
+    bar.setTextColor(getColor(R.color.text_primary))
+    bar.show()
   }
 
   private fun sh(vararg c: String): String = remote?.run(arrayOf(*c)) ?: shell(c)
