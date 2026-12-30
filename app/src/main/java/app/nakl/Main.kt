@@ -1,182 +1,1732 @@
 package app.nakl
-import android.app.*
-import android.content.*
+
+import android.content.ComponentName
+import android.content.Intent
+import android.content.ServiceConnection
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
-import android.graphics.*
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.ImageDecoder
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.drawable.GradientDrawable
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
-import android.os.*
+import android.os.Bundle
+import android.os.Environment
+import android.os.IBinder
+import android.os.StatFs
+import android.os.storage.StorageManager
+import android.provider.MediaStore
 import android.provider.Settings
-import android.text.*
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.view.Gravity
+import android.view.Menu
+import android.view.MenuItem
+import android.view.View
 import android.webkit.MimeTypeMap
-import android.widget.*
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.PopupMenu
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.view.ActionMode
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.graphics.ColorUtils
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+import com.google.android.material.bottomnavigation.BottomNavigationView
+import com.google.android.material.checkbox.MaterialCheckBox
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.floatingactionbutton.FloatingActionButton
+import com.google.android.material.progressindicator.LinearProgressIndicator
+import com.google.android.material.snackbar.Snackbar
+import org.json.JSONArray
 import org.json.JSONObject
 import rikka.shizuku.Shizuku
 import java.io.File
 import java.net.URL
 import java.util.concurrent.Executors
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
-class Main : Activity() {
+class Main : AppCompatActivity() {
+
+  private enum class Mode { HOME, LIST }
+  private enum class ListKind { BROWSER, RECENT, CATEGORY, SEARCH }
+
   private val root = "/storage/emulated/0"
-  private var dir = root
+
+  private var mode = Mode.HOME
+  private var kind = ListKind.BROWSER
+  private var loc = ""
   private var clip: String? = null
   private var move = false
   private var remote: IShell? = null
-  private var names = listOf<String>()
-  private lateinit var list: ListView
-  private lateinit var path: TextView
+  private var action: ActionMode? = null
+  private var scanning = false
+  private var appCount = 0
+  private var scan: ScanResult? = null
+  private var archive: ArchiveSource? = null
+  private var archiveFile: String? = null
+  private var current: List<Entry> = emptyList()
+
+  private lateinit var prefs: SharedPreferences
+  private lateinit var homeRefresh: SwipeRefreshLayout
+  private lateinit var catGrid: LinearLayout
+  private lateinit var sections: LinearLayout
+  private lateinit var usedText: TextView
+  private lateinit var totalText: TextView
+  private lateinit var storageBar: LinearProgressIndicator
+  private lateinit var storageSub: TextView
+  private lateinit var listContainer: View
+  private lateinit var crumbScroll: HorizontalScrollView
+  private lateinit var crumbsBar: LinearLayout
+  private lateinit var listRefresh: SwipeRefreshLayout
+  private lateinit var list: RecyclerView
+  private lateinit var emptyView: View
+  private lateinit var emptyText: TextView
+  private lateinit var loadingView: View
+  private lateinit var bottomNav: BottomNavigationView
+  private lateinit var fab: FloatingActionButton
+  private lateinit var fileAdapter: FileAdapter
+
   private val io = Executors.newSingleThreadExecutor()
+
   private val conn = object : ServiceConnection {
-    override fun onServiceConnected(n: ComponentName, b: IBinder) { remote = IShell.Stub.asInterface(b); toast("Shizuku متوصل"); load() }
-    override fun onServiceDisconnected(n: ComponentName) { remote = null }
+    override fun onServiceConnected(n: ComponentName, b: IBinder) {
+      remote = IShell.Stub.asInterface(b)
+      snack(getString(R.string.shizuku_connected))
+      refreshCurrent()
+    }
+
+    override fun onServiceDisconnected(n: ComponentName) {
+      remote = null
+    }
   }
 
   override fun onCreate(b: Bundle?) {
     super.onCreate(b)
-    val bar = LinearLayout(this)
-    fun button(t: String, f: () -> Unit) = bar.addView(Button(this).apply { text = t; setOnClickListener { f() } })
-    button("Shizuku", ::connect); button("لصق", ::paste); button("صور ← PDF", ::imagesPdf)
-    button("نص ← PDF", ::textPdf); button("تحديث", ::update)
-    path = TextView(this).apply { setPadding(24, 8, 24, 8) }
-    list = ListView(this)
-    setContentView(LinearLayout(this).apply {
-      orientation = LinearLayout.VERTICAL
-      addView(HorizontalScrollView(context).apply { addView(bar) }); addView(path); addView(list)
-    })
-    list.setOnItemClickListener { _, _, i, _ ->
-      val n = names[i]
-      if (n.endsWith("/")) { dir = "$dir/${n.dropLast(1)}"; load() } else send("$dir/$n", Intent.ACTION_VIEW)
+    setContentView(R.layout.activity_main)
+    prefs = getSharedPreferences("nakl", MODE_PRIVATE)
+    loc = prefs.getString("lastLoc", root) ?: root
+    if (!File(loc.substringBefore("!/")).exists()) loc = root
+
+    homeRefresh = findViewById(R.id.homeRefresh)
+    catGrid = findViewById(R.id.catGrid)
+    sections = findViewById(R.id.sections)
+    usedText = findViewById(R.id.usedText)
+    totalText = findViewById(R.id.totalText)
+    storageBar = findViewById(R.id.storageBar)
+    storageSub = findViewById(R.id.storageSub)
+    listContainer = findViewById(R.id.listContainer)
+    crumbScroll = findViewById(R.id.crumbScroll)
+    crumbsBar = findViewById(R.id.breadcrumbs)
+    listRefresh = findViewById(R.id.listRefresh)
+    emptyView = findViewById(R.id.empty)
+    emptyText = findViewById(R.id.emptyText)
+    loadingView = findViewById(R.id.loading)
+    bottomNav = findViewById(R.id.bottomNav)
+    fab = findViewById(R.id.fab)
+
+    fileAdapter = FileAdapter({ open(it) }, { pick(it) })
+    list = findViewById<RecyclerView>(R.id.list).apply {
+      layoutManager = LinearLayoutManager(this@Main)
+      adapter = fileAdapter
+      itemAnimator = null
     }
-    list.setOnItemLongClickListener { _, _, i, _ -> menu("$dir/${names[i].removeSuffix("/")}"); true }
-    if (!Environment.isExternalStorageManager())
-      startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+
+    findViewById<ImageButton>(R.id.searchIcon).setOnClickListener { search() }
+    findViewById<ImageButton>(R.id.overflowIcon).setOnClickListener { overflow(it) }
+    findViewById<ImageButton>(R.id.sourceIcon).setOnClickListener { sourcesDialog() }
+    fab.setOnClickListener { fabMenu() }
+
+    homeRefresh.setOnRefreshListener { startScan(true) }
+    listRefresh.setOnRefreshListener { refreshCurrent() }
+
+    bottomNav.setOnItemSelectedListener { item ->
+      when (item.itemId) {
+        R.id.tab_recent -> showRecent()
+        R.id.tab_files -> showHome()
+      }
+      true
+    }
+
+    if (!Environment.isExternalStorageManager()) {
+      try {
+        startActivity(
+          Intent(
+            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+            Uri.parse("package:$packageName")
+          )
+        )
+      } catch (t: Throwable) {
+        try {
+          startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+        } catch (ignored: Throwable) {
+        }
+      }
+    }
+    bottomNav.menu.findItem(R.id.tab_files)?.isChecked = true
+    autoShizuku()
+    showHome()
   }
 
-  override fun onResume() { super.onResume(); load() }
-  @Deprecated("back") override fun onBackPressed() {
-    if (dir == root) finish() else { dir = File(dir).parent!!; load() }
+  override fun onResume() {
+    super.onResume()
+    if (mode == Mode.HOME) {
+      refreshStorage()
+      updateCounts()
+    } else {
+      refreshCurrent()
+    }
   }
 
-  private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
-  private fun sh(vararg c: String) = remote?.run(arrayOf(*c)) ?: shell(c)
-  private fun bg(work: () -> String, done: (String) -> Unit) = io.execute {
-    val r = try { work() } catch (e: Throwable) { "ERR:${e.message}" }
-    runOnUiThread { if (r.startsWith("ERR:")) toast(r) else done(r) }
+  override fun onDestroy() {
+    closeArchive()
+    super.onDestroy()
   }
 
-  private fun load() {
-    val d = dir
-    path.text = d
-    names = emptyList(); list.adapter = null
-    bg({ sh("ls", "-1Ap", d) }) { out ->
-      if (d != dir) return@bg
-      names = out.lines().filter { it.isNotEmpty() }.sortedWith(compareBy({ !it.endsWith("/") }, { it.lowercase() }))
-      list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, names)
+  override fun onBackPressed() {
+    val a = action
+    if (a != null) {
+      a.finish()
+      return
+    }
+    if (mode == Mode.HOME) {
+      super.onBackPressed()
+      return
+    }
+    when (kind) {
+      ListKind.BROWSER -> if (up()) loadBrowser() else showHome()
+      else -> showHome()
+    }
+  }
+
+  // ---------------- screens ----------------
+
+  private fun render() {
+    val home = mode == Mode.HOME
+    homeRefresh.visibility = if (home) View.VISIBLE else View.GONE
+    listContainer.visibility = if (home) View.GONE else View.VISIBLE
+    fab.visibility = if (home) View.GONE else View.VISIBLE
+    if (home) {
+      refreshStorage()
+      buildCategoryGrid()
+      buildSections()
+    }
+  }
+
+  private fun selectTab(id: Int) {
+    try {
+      bottomNav.menu.findItem(id)?.isChecked = true
+    } catch (t: Throwable) {
+    }
+  }
+
+  private fun showHome() {
+    selectTab(R.id.tab_files)
+    mode = Mode.HOME
+    kind = ListKind.BROWSER
+    render()
+    if (scan == null) loadCachedScan()
+    if (scan == null && !scanning) startScan(false)
+    updateCounts()
+  }
+
+  private fun showBrowser(path: String) {
+    loc = path
+    kind = ListKind.BROWSER
+    mode = Mode.LIST
+    prefs.edit().putString("lastLoc", path.substringBefore("!/")).apply()
+    render()
+    buildCrumbs()
+    loadBrowser()
+  }
+
+  private fun showRecent() {
+    selectTab(R.id.tab_recent)
+    kind = ListKind.RECENT
+    mode = Mode.LIST
+    render()
+    crumbLabel(getString(R.string.tab_recent))
+    loadRecent()
+  }
+
+  private fun showCategory(cat: Cat) {
+    kind = ListKind.CATEGORY
+    mode = Mode.LIST
+    render()
+    crumbLabel(getString(cat.labelRes))
+    loadCategory(cat)
+  }
+
+  private fun showSearch(q: String) {
+    kind = ListKind.SEARCH
+    mode = Mode.LIST
+    render()
+    crumbLabel(getString(R.string.search_results) + ": " + q)
+    loadSearch(q)
+  }
+
+  private fun refreshCurrent() {
+    when (kind) {
+      ListKind.BROWSER -> if (mode == Mode.LIST) loadBrowser()
+      ListKind.RECENT -> if (mode == Mode.LIST) loadRecent()
+      ListKind.CATEGORY -> if (mode == Mode.LIST) loadCategory(catShown)
+      ListKind.SEARCH -> if (mode == Mode.LIST) loadSearch(queryShown)
+    }
+  }
+
+  private var catShown: Cat = Cat.PHOTOS
+  private var queryShown: String = ""
+
+  // ---------------- breadcrumbs ----------------
+
+  private fun crumbLabel(label: String) {
+    crumbsBar.removeAllViews()
+    crumbsBar.addView(TextView(this).apply {
+      text = label
+      textSize = 13f
+      setTextColor(getColor(R.color.nakl_blue_light))
+      setPadding(10, 12, 10, 12)
+    })
+  }
+
+  private fun buildCrumbs() {
+    val items = ArrayList<Pair<String, String>>()
+    val l = loc
+    val idx = l.indexOf("!/")
+    if (idx >= 0) {
+      val ap = l.substring(0, idx)
+      items.add(File(ap).name to "$ap!/")
+      var acc = ""
+      for (seg in l.substring(idx + 2).split('/')) {
+        if (seg.isEmpty()) continue
+        acc = if (acc.isEmpty()) seg else "$acc/$seg"
+        items.add(seg to "$ap!/$acc")
+      }
+    } else {
+      val rel = l.removePrefix(root).trim('/')
+      items.add(getString(R.string.home) to root)
+      var acc = root
+      for (seg in rel.split('/')) {
+        if (seg.isEmpty()) continue
+        acc = "$acc/$seg"
+        items.add(seg to acc)
+      }
+    }
+    crumbsBar.removeAllViews()
+    items.forEachIndexed { i, pair ->
+      if (i > 0) crumbsBar.addView(TextView(this).apply {
+        text = "/"
+        textSize = 13f
+        setTextColor(getColor(R.color.crumb_sep))
+        setPadding(2, 0, 2, 0)
+      })
+      val last = i == items.size - 1
+      crumbsBar.addView(TextView(this).apply {
+        text = pair.first
+        textSize = 13f
+        setTextColor(getColor(if (last) R.color.nakl_blue_light else R.color.crumb_text))
+        setPadding(10, 12, 10, 12)
+        if (!last) setOnClickListener { showBrowser(pair.second) }
+      })
+    }
+    crumbScroll.post { crumbScroll.fullScroll(View.FOCUS_RIGHT) }
+  }
+
+  // ---------------- loading ----------------
+
+  private fun submit(items: List<Entry>, emptyRes: Int) {
+    current = items
+    fileAdapter.submit(items)
+    emptyText.setText(emptyRes)
+    emptyView.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
+  }
+
+  private fun loadBrowser() {
+    val d = loc
+    loadingView.visibility = View.VISIBLE
+    emptyView.visibility = View.GONE
+    io.execute {
+      var result: List<Entry>? = null
+      var err: String? = null
+      try {
+        result = listLocation(d)
+      } catch (t: Throwable) {
+        err = t.message ?: t.toString()
+      }
+      val done = result
+      runOnUiThread {
+        if (mode != Mode.LIST || kind != ListKind.BROWSER || loc != d) return@runOnUiThread
+        loadingView.visibility = View.GONE
+        listRefresh.isRefreshing = false
+        if (done != null) {
+          submit(done, R.string.empty_folder)
+        } else {
+          submit(emptyList(), R.string.empty_folder)
+          snack(getString(R.string.err_read, err ?: ""))
+        }
+      }
+    }
+  }
+
+  private fun listLocation(l: String): List<Entry> {
+    val idx = l.indexOf("!/")
+    return if (idx < 0) listFs(l) else listArchive(l.substring(0, idx), l.substring(idx + 2))
+  }
+
+  private fun listFs(path: String): List<Entry> {
+    val showHidden = prefs.getBoolean("hidden", false)
+    val dirFile = File(path)
+    val kids = dirFile.listFiles()
+    val out = ArrayList<Entry>()
+    if (kids != null) {
+      for (f in kids) {
+        if (!showHidden && f.name.startsWith(".")) continue
+        val isDir = try {
+          f.isDirectory
+        } catch (t: Throwable) {
+          false
+        }
+        out.add(
+          Entry(
+            f.name, isDir,
+            if (isDir) 0L else f.length(),
+            f.lastModified(), f.absolutePath,
+            if (isDir) (try {
+              f.list()?.size ?: -1
+            } catch (t: Throwable) {
+              -1
+            }) else -1
+          )
+        )
+      }
+    } else {
+      val res = sh("ls", "-1Ap", path)
+      if (res.startsWith("ERR:")) throw java.io.IOException(res.removePrefix("ERR:").trim())
+      for (line in res.lines()) {
+        if (line.isBlank()) continue
+        if (!showHidden && line.startsWith(".")) continue
+        val isDir = line.endsWith("/")
+        val name = line.removeSuffix("/")
+        out.add(Entry(name, isDir, 0L, 0L, "$path/$name"))
+      }
+    }
+    out.sortWith(compareBy({ !it.isDir }, { it.name.lowercase() }))
+    if (path != root && !path.contains("!/")) {
+      val parent = archiveParent(path) ?: File(path).parent
+      if (parent != null) {
+        out.add(0, Entry("..", true, 0L, 0L, parent, isUp = true))
+      }
+    } else if (path != root) {
+      out.add(0, Entry("..", true, 0L, 0L, archiveParent(path) ?: root, isUp = true))
+    }
+    return out
+  }
+
+  private fun listArchive(ap: String, inner: String): List<Entry> {
+    val src = ensureArchive(ap)
+    val prefix = if (inner.isEmpty()) "" else inner.trim('/') + "/"
+    val map = LinkedHashMap<String, Entry>()
+    for (e in src.entries()) {
+      if (!e.path.startsWith(prefix)) continue
+      val rest = e.path.substring(prefix.length)
+      if (rest.isEmpty()) continue
+      val slash = rest.indexOf('/')
+      if (slash < 0) {
+        if (e.isDir) {
+          if (!map.containsKey(e.path)) {
+            map[e.path] = Entry(rest, true, 0L, e.modified, "$ap!/${e.path}", children = 0)
+          }
+        } else {
+          map[e.path] = Entry(rest, false, e.size, e.modified, "$ap!/${e.path}")
+        }
+      } else {
+        val name = rest.substring(0, slash)
+        val dp = prefix + name
+        val cur = map[dp]
+        map[dp] = if (cur == null) {
+          Entry(name, true, 0L, 0L, "$ap!/$dp", children = 1)
+        } else {
+          cur.copy(children = if (cur.children < 0) 1 else cur.children + 1)
+        }
+      }
+    }
+    val out = ArrayList(map.values)
+    out.sortWith(compareBy({ !it.isDir }, { it.name.lowercase() }))
+    out.add(0, Entry("..", true, 0L, 0L, archiveParent("$ap!/$inner") ?: "$ap!/", isUp = true))
+    return out
+  }
+
+  private fun archiveParent(l: String): String? {
+    val idx = l.indexOf("!/")
+    if (idx < 0) return File(l).parent
+    val ap = l.substring(0, idx)
+    val inner = l.substring(idx + 2).trim('/')
+    if (inner.isEmpty()) return ap
+    val cut = inner.lastIndexOf('/')
+    return if (cut < 0) "$ap!/" else "$ap!/${inner.substring(0, cut)}"
+  }
+
+  private fun up(): Boolean {
+    val l = loc
+    val idx = l.indexOf("!/")
+    if (idx >= 0) {
+      val parent = archiveParent(l) ?: return false
+      if (parent == l) return false
+      loc = parent
+      return true
+    }
+    if (l == root) return false
+    val p = File(l).parent ?: return false
+    if (!p.startsWith(root) && p != root) return false
+    loc = p
+    return true
+  }
+
+  private fun loadRecent() {
+    loadingView.visibility = View.VISIBLE
+    emptyView.visibility = View.GONE
+    io.execute {
+      val items = queryRecent()
+      runOnUiThread {
+        if (mode != Mode.LIST || kind != ListKind.RECENT) return@runOnUiThread
+        loadingView.visibility = View.GONE
+        listRefresh.isRefreshing = false
+        submit(items, R.string.recent_empty)
+      }
+    }
+  }
+
+  private fun queryRecent(): List<Entry> {
+    val out = ArrayList<Entry>()
+    try {
+      val uri = MediaStore.Files.getContentUri("external")
+      val proj = arrayOf(
+        MediaStore.MediaColumns.DATA,
+        MediaStore.MediaColumns.DATE_MODIFIED
+      )
+      contentResolver.query(
+        uri, proj, null, null,
+        MediaStore.MediaColumns.DATE_MODIFIED + " DESC"
+      )?.use { c ->
+        val iData = c.getColumnIndex(MediaStore.MediaColumns.DATA)
+        while (c.moveToNext() && out.size < 200) {
+          val path = try {
+            c.getString(iData)
+          } catch (t: Throwable) {
+            null
+          } ?: continue
+          val f = File(path)
+          if (!f.isFile) continue
+          out.add(Entry(f.name, false, f.length(), f.lastModified(), f.absolutePath))
+        }
+      }
+    } catch (t: Throwable) {
+    }
+    if (out.isEmpty()) {
+      val dirs = listOf("DCIM", "Download", "Documents", "Pictures", "Movies", "Music", "WhatsApp")
+      val cutoff = System.currentTimeMillis() - 1000L * 60 * 60 * 24 * 60
+      for (d in dirs) {
+        val f = File(root, d)
+        val kids = f.listFiles() ?: continue
+        for (k in kids) {
+          if (k.isFile && k.lastModified() > cutoff) {
+            out.add(Entry(k.name, false, k.length(), k.lastModified(), k.absolutePath))
+          }
+        }
+      }
+      out.sortByDescending { it.modified }
+    }
+    return out.take(200)
+  }
+
+  private fun loadCategory(cat: Cat) {
+    catShown = cat
+    if (cat == Cat.APPS) {
+      showInstalledApps()
+      showHome()
+      return
+    }
+    val s = scan
+    if (s == null) {
+      snack(getString(R.string.scan_wait))
+      startScan(true)
+      return
+    }
+    loadingView.visibility = View.VISIBLE
+    emptyView.visibility = View.GONE
+    io.execute {
+      val paths = s.paths[cat] ?: emptyList<String>()
+      val items = ArrayList<Entry>()
+      for (p in paths) {
+        val f = File(p)
+        if (!f.exists()) continue
+        items.add(Entry(f.name, false, f.length(), f.lastModified(), p))
+      }
+      items.sortByDescending { it.modified }
+      runOnUiThread {
+        if (mode != Mode.LIST || kind != ListKind.CATEGORY || catShown != cat) return@runOnUiThread
+        loadingView.visibility = View.GONE
+        listRefresh.isRefreshing = false
+        submit(items, R.string.cat_empty)
+      }
+    }
+  }
+
+  private fun loadSearch(q: String) {
+    queryShown = q
+    loadingView.visibility = View.VISIBLE
+    emptyView.visibility = View.GONE
+    io.execute {
+      val items = try {
+        Scanner.search(root, q, 300)
+      } catch (t: Throwable) {
+        emptyList<Entry>()
+      }
+      runOnUiThread {
+        if (mode != Mode.LIST || kind != ListKind.SEARCH || queryShown != q) return@runOnUiThread
+        loadingView.visibility = View.GONE
+        listRefresh.isRefreshing = false
+        submit(items, R.string.search_empty)
+      }
+    }
+  }
+
+  private fun search() {
+    val input = EditText(this).apply {
+      hint = getString(R.string.search_hint)
+      setSingleLine()
+    }
+    MaterialAlertDialogBuilder(this)
+      .setTitle(R.string.search_hint)
+      .setView(input)
+      .setPositiveButton(R.string.ok) { _, _ ->
+        val q = input.text.toString().trim()
+        if (q.isNotEmpty()) showSearch(q)
+      }
+      .setNegativeButton(R.string.cancel, null)
+      .show()
+  }
+
+  private fun showInstalledApps() {
+    io.execute {
+      val names = ArrayList<String>()
+      try {
+        val pm = packageManager
+        for (ai in pm.getInstalledApplications(0)) {
+          names.add(pm.getApplicationLabel(ai).toString())
+        }
+      } catch (t: Throwable) {
+      }
+      names.sort()
+      runOnUiThread {
+        MaterialAlertDialogBuilder(this)
+          .setTitle(getString(R.string.cat_apps) + " (" + names.size + ")")
+          .setItems(names.toTypedArray()) { _, _ -> }
+          .setPositiveButton(R.string.ok, null)
+          .show()
+      }
+    }
+  }
+
+  // ---------------- item actions ----------------
+
+  private fun open(e: Entry) {
+    if (e.isUp) {
+      if (up()) {
+        buildCrumbs()
+        loadBrowser()
+      } else {
+        showHome()
+      }
+      return
+    }
+    if (e.isDir) {
+      showBrowser(e.path)
+      return
+    }
+    if (e.path.contains("!/")) {
+      openArchiveEntry(e)
+      return
+    }
+    if (isArchiveName(e.name)) {
+      showBrowser(e.path)
+      return
+    }
+    send(e.path, Intent.ACTION_VIEW)
+  }
+
+  private fun openArchiveEntry(e: Entry) {
+    val src = archive ?: return
+    val ap = archiveFile ?: return
+    val inner = e.path.substringAfter("!/")
+    snack(getString(R.string.extracting))
+    io.execute {
+      var err: String? = null
+      var out: File? = null
+      try {
+        val dir = File(cacheDir, "open")
+        dir.mkdirs()
+        val target = File(dir, File(inner).name)
+        src.extract(inner, target)
+        out = target
+      } catch (t: Throwable) {
+        err = t.message ?: t.toString()
+      }
+      val f = out
+      runOnUiThread {
+        if (f != null) send(f.absolutePath, Intent.ACTION_VIEW) else snack(getString(R.string.extract_fail, err ?: ""))
+      }
+    }
+  }
+
+  private fun pick(e: Entry) {
+    if (e.isUp) return
+    action?.finish()
+    val inArchive = e.path.contains("!/")
+    action = startSupportActionMode(object : ActionMode.Callback {
+      override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+        mode.menuInflater.inflate(R.menu.menu_context, menu)
+        if (e.isUp) return false
+        if (inArchive) {
+          menu.findItem(R.id.act_copy).isVisible = false
+          menu.findItem(R.id.act_cut).isVisible = false
+          menu.findItem(R.id.act_rename).isVisible = false
+          menu.findItem(R.id.act_compress).isVisible = false
+          menu.findItem(R.id.act_share).isVisible = false
+          menu.findItem(R.id.act_delete).isVisible = false
+        } else {
+          menu.findItem(R.id.act_compress).isVisible = true
+          menu.findItem(R.id.act_extract).isVisible = false
+        }
+        mode.title = e.name
+        return true
+      }
+
+      override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean = false
+
+      override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+        when (item.itemId) {
+          R.id.act_copy -> setClip(e, false)
+          R.id.act_cut -> setClip(e, true)
+          R.id.act_share -> {
+            mode.finish()
+            if (inArchive) openArchiveEntry(e) else send(e.path, Intent.ACTION_SEND)
+          }
+          R.id.act_delete -> {
+            mode.finish()
+            confirmDelete(e)
+          }
+          R.id.act_rename -> {
+            mode.finish()
+            rename(e)
+          }
+          R.id.act_compress -> {
+            mode.finish()
+            compress(e)
+          }
+          R.id.act_info -> {
+            mode.finish()
+            info(e)
+          }
+          R.id.act_extract -> {
+            mode.finish()
+            chooseExtract(e)
+          }
+          else -> return false
+        }
+        return true
+      }
+
+      override fun onDestroyActionMode(mode: ActionMode) {
+        action = null
+      }
+    })
+  }
+
+  private fun setClip(e: Entry, cut: Boolean) {
+    clip = e.path
+    move = cut
+    action?.finish()
+    snack(getString(if (cut) R.string.cut_done else R.string.copy_done))
+  }
+
+  private fun paste() {
+    val src = clip ?: return
+    val dest = if (loc.contains("!/")) archiveFile?.let { File(it).parent } ?: root else loc
+    val to = "$dest/${File(src).name}"
+    if ("$dest/".startsWith("$src/")) {
+      snack(getString(R.string.err_self_paste))
+      return
+    }
+    if (File(to).exists()) {
+      snack(getString(R.string.err_exists))
+      return
+    }
+    val moving = move
+    snack(getString(R.string.working))
+    io.execute {
+      val r = if (moving) sh("mv", src, to) else sh("cp", "-r", src, to)
+      runOnUiThread {
+        if (r.startsWith("ERR:")) {
+          snack(r)
+        } else {
+          if (moving) clip = null
+          snack(getString(R.string.done))
+          refreshCurrent()
+        }
+      }
+    }
+  }
+
+  private fun newFolder() {
+    val dest = if (loc.contains("!/")) archiveFile?.let { File(it).parent } ?: root else loc
+    val input = EditText(this).apply {
+      hint = getString(R.string.folder_name)
+      setSingleLine()
+    }
+    MaterialAlertDialogBuilder(this)
+      .setTitle(R.string.new_folder)
+      .setView(input)
+      .setPositiveButton(R.string.create) { _, _ ->
+        val n = input.text.toString().trim()
+        if (n.isEmpty()) return@setPositiveButton
+        val f = File(dest, n)
+        if (f.exists()) {
+          snack(getString(R.string.err_exists))
+          return@setPositiveButton
+        }
+        if (f.mkdirs()) {
+          snack(getString(R.string.done))
+          refreshCurrent()
+        } else {
+          snack(getString(R.string.err_generic))
+        }
+      }
+      .setNegativeButton(R.string.cancel, null)
+      .show()
+  }
+
+  private fun rename(e: Entry) {
+    val input = EditText(this).apply {
+      setText(e.name)
+      setSelection(e.name.length)
+      setSingleLine()
+    }
+    MaterialAlertDialogBuilder(this)
+      .setTitle(R.string.rename)
+      .setView(input)
+      .setPositiveButton(R.string.ok) { _, _ ->
+        val n = input.text.toString().trim()
+        if (n.isEmpty() || n == e.name) return@setPositiveButton
+        val to = File(File(e.path).parentFile, n)
+        if (to.exists()) {
+          snack(getString(R.string.err_exists))
+          return@setPositiveButton
+        }
+        snack(getString(R.string.working))
+        io.execute {
+          val r = sh("mv", e.path, to.absolutePath)
+          runOnUiThread {
+            if (r.startsWith("ERR:")) snack(r) else {
+              snack(getString(R.string.done))
+              refreshCurrent()
+            }
+          }
+        }
+      }
+      .setNegativeButton(R.string.cancel, null)
+      .show()
+  }
+
+  private fun confirmDelete(e: Entry) {
+    MaterialAlertDialogBuilder(this)
+      .setMessage(getString(R.string.delete_q, e.name))
+      .setPositiveButton(R.string.delete_yes) { _, _ ->
+        snack(getString(R.string.working))
+        io.execute {
+          val r = sh("rm", "-rf", e.path)
+          runOnUiThread {
+            if (r.startsWith("ERR:")) snack(r) else {
+              snack(getString(R.string.deleted))
+              refreshCurrent()
+            }
+          }
+        }
+      }
+      .setNegativeButton(R.string.cancel, null)
+      .show()
+  }
+
+  private fun info(e: Entry) {
+    snack(getString(R.string.working))
+    io.execute {
+      val body = StringBuilder()
+      body.append(getString(R.string.i_path)).append(": ").append(e.path).append('\n')
+      body.append(getString(R.string.i_type)).append(": ").append(typeLabel(e)).append('\n')
+      if (e.path.contains("!/")) {
+        body.append(getString(R.string.i_size)).append(": ").append(fmtSize(e.size)).append('\n')
+        body.append(getString(R.string.i_date)).append(": ").append(fmtDate(e.modified))
+      } else {
+        val f = File(e.path)
+        val size = if (e.isDir) dirSize(f, 0) else f.length()
+        body.append(getString(R.string.i_size)).append(": ").append(fmtSize(size)).append('\n')
+        body.append(getString(R.string.i_date)).append(": ").append(fmtDate(f.lastModified())).append('\n')
+        body.append(getString(R.string.i_perm)).append(": ")
+        body.append(if (f.canRead()) "r" else "-")
+        body.append(if (f.canWrite()) "w" else "-")
+        body.append(if (f.canExecute()) "x" else "-")
+      }
+      val text = body.toString()
+      runOnUiThread {
+        MaterialAlertDialogBuilder(this)
+          .setTitle(e.name)
+          .setMessage(text)
+          .setPositiveButton(R.string.ok, null)
+          .show()
+      }
+    }
+  }
+
+  private fun dirSize(f: File, depth: Int): Long {
+    if (depth > 12) return 0L
+    val kids = f.listFiles() ?: return 0L
+    var sum = 0L
+    for (k in kids) sum += if (k.isDirectory) dirSize(k, depth + 1) else k.length()
+    return sum
+  }
+
+  private fun compress(e: Entry) {
+    val target = File(File(e.path).parentFile, e.name + ".zip")
+    if (target.exists()) {
+      snack(getString(R.string.err_exists))
+      return
+    }
+    snack(getString(R.string.zipping))
+    io.execute {
+      var error: String? = null
+      try {
+        ZipOutputStream(target.outputStream().buffered()).use { zos ->
+          val baseFile = File(e.path)
+          fun add(f: File, name: String) {
+            if (f.isDirectory) {
+              val kids = f.listFiles()
+              if (kids == null || kids.isEmpty()) {
+                zos.putNextEntry(ZipEntry("$name/"))
+                zos.closeEntry()
+              } else {
+                for (k in kids) add(k, "$name/${k.name}")
+              }
+            } else {
+              zos.putNextEntry(ZipEntry(name))
+              f.inputStream().use { it.copyTo(zos) }
+              zos.closeEntry()
+            }
+          }
+          add(baseFile, baseFile.name)
+        }
+      } catch (t: Throwable) {
+        error = t.message ?: t.toString()
+      }
+      val err = error
+      runOnUiThread {
+        if (err == null) {
+          snack(getString(R.string.zipped, target.name))
+          refreshCurrent()
+        } else {
+          snack(getString(R.string.zip_fail, err))
+        }
+      }
+    }
+  }
+
+  private fun send(path: String, actionName: String) {
+    try {
+      val f = File(path)
+      val uri = FileProvider.getUriForFile(this, "$packageName.files", f)
+      val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extOf(f.name)) ?: "*/*"
+      val i = Intent(actionName).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      if (actionName == Intent.ACTION_SEND) {
+        i.setType(type).putExtra(Intent.EXTRA_STREAM, uri)
+      } else {
+        i.setDataAndType(uri, type)
+      }
+      startActivity(Intent.createChooser(i, f.name))
+    } catch (t: Throwable) {
+      snack(getString(R.string.err_open))
+    }
+  }
+
+  // ---------------- archives ----------------
+
+  private fun ensureArchive(path: String): ArchiveSource {
+    val cur = archive
+    if (cur != null && archiveFile == path) return cur
+    closeArchive()
+    val src = openArchive(File(path))
+    archive = src
+    archiveFile = path
+    return src
+  }
+
+  private fun closeArchive() {
+    try {
+      archive?.close()
+    } catch (t: Throwable) {
+    }
+    archive = null
+    archiveFile = null
+  }
+
+  private fun chooseExtract(e: Entry) {
+    val ap = archiveFile ?: return
+    val here = File(ap).parentFile ?: File(root)
+    val options = arrayOf(
+      getString(R.string.extract_here) + " (" + here.name + ")",
+      getString(R.string.internal_storage),
+      "Download",
+      "Documents"
+    )
+    MaterialAlertDialogBuilder(this)
+      .setTitle(R.string.extract)
+      .setItems(options) { _, which ->
+        val dest = when (which) {
+          0 -> here
+          1 -> File(root)
+          2 -> File(root, "Download")
+          else -> File(root, "Documents")
+        }
+        dest.mkdirs()
+        extractEntry(e, dest)
+      }
+      .show()
+  }
+
+  private fun extractEntry(e: Entry, destRoot: File) {
+    val src = archive ?: return
+    val base = e.path.substringAfter("!/").trim('/')
+    snack(getString(R.string.extracting))
+    io.execute {
+      var err: String? = null
+      try {
+        val all = src.entries()
+        val targets = if (e.isDir) all.filter { it.path == base || it.path.startsWith("$base/") }
+        else all.filter { it.path == base }
+        if (targets.isEmpty()) throw java.io.IOException("empty")
+        for (t in targets) {
+          val safe = t.path.split('/').filter { it.isNotEmpty() && it != ".." && it != "." }.joinToString("/")
+          if (safe.isEmpty()) continue
+          val out = File(destRoot, safe)
+          src.extract(t.path, out)
+        }
+      } catch (t: Throwable) {
+        err = t.message ?: t.toString()
+      }
+      val error = err
+      runOnUiThread {
+        if (error == null) {
+          snack(getString(R.string.extracted, destRoot.absolutePath))
+          refreshCurrent()
+        } else {
+          snack(getString(R.string.extract_fail, error))
+        }
+      }
+    }
+  }
+
+  private fun extractAll() {
+    val ap = archiveFile ?: return
+    val here = File(ap).parentFile ?: File(root)
+    val base = loc.substringAfter("!/").trim('/')
+    val fake = Entry(
+      if (base.isEmpty()) File(ap).name else base.substringAfterLast('/'),
+      true, 0L, 0L, "$ap!/$base", isUp = false
+    )
+    if (base.isEmpty()) {
+      // whole archive
+      snack(getString(R.string.extracting))
+      val src = archive ?: return
+      io.execute {
+        var err: String? = null
+        try {
+          for (t in src.entries()) {
+            val safe = t.path.split('/').filter { it.isNotEmpty() && it != ".." && it != "." }.joinToString("/")
+            if (safe.isEmpty()) continue
+            src.extract(t.path, File(here, safe))
+          }
+        } catch (th: Throwable) {
+          err = th.message ?: th.toString()
+        }
+        val e = err
+        runOnUiThread {
+          if (e == null) snack(getString(R.string.extracted, here.absolutePath))
+          else snack(getString(R.string.extract_fail, e))
+        }
+      }
+    } else {
+      extractEntry(fake, here)
+    }
+  }
+
+  // ---------------- sources ----------------
+
+  private fun storageSources(): List<Pair<String, String>> {
+    val out = ArrayList<Pair<String, String>>()
+    try {
+      val sm = getSystemService(StorageManager::class.java)
+      for (v in sm.storageVolumes) {
+        val dir = v.directory
+        if (dir == null) continue
+        val label = if (v.isPrimary) getString(R.string.internal_storage)
+        else (v.getDescription(this) ?: dir.absolutePath)
+        out.add(label to dir.absolutePath)
+      }
+    } catch (t: Throwable) {
+    }
+    if (out.isEmpty()) out.add(getString(R.string.internal_storage) to root)
+    return out
+  }
+
+  private fun sourcesDialog() {
+    val src = storageSources()
+    val labels = ArrayList<String>()
+    val paths = ArrayList<String>()
+    for (p in src) {
+      labels.add(p.first)
+      paths.add(p.second)
+    }
+    val ap = archiveFile
+    if (ap != null) {
+      labels.add(getString(R.string.open_archive, File(ap).name))
+      paths.add("$ap!/")
+    }
+    MaterialAlertDialogBuilder(this)
+      .setTitle(R.string.source)
+      .setItems(labels.toTypedArray()) { _, i ->
+        val p = paths[i]
+        val base = p.substringBefore("!/")
+        val f = File(base)
+        if (!f.exists() || !f.canRead()) {
+          snack(getString(R.string.no_access))
+          try {
+            startActivity(
+              Intent(
+                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.parse("package:$packageName")
+              )
+            )
+          } catch (t: Throwable) {
+          }
+          return@setItems
+        }
+        showBrowser(p)
+      }
+      .show()
+  }
+
+  // ---------------- scan + home ----------------
+
+  private fun loadCachedScan() {
+    val raw = prefs.getString("scan", null) ?: return
+    try {
+      val obj = JSONObject(raw)
+      val res = ScanResult()
+      for (c in Cat.values()) {
+        if (c == Cat.APPS) continue
+        val arr = obj.optJSONArray(c.name) ?: continue
+        res.counts[c] = arr.length()
+        val list = ArrayList<String>()
+        for (i in 0 until arr.length()) list.add(arr.getString(i))
+        res.paths[c] = list
+      }
+      appCount = prefs.getInt("apps", 0)
+      scan = res
+    } catch (t: Throwable) {
+    }
+  }
+
+  private fun saveScan(res: ScanResult, apps: Int) {
+    try {
+      val obj = JSONObject()
+      for (c in Cat.values()) {
+        if (c == Cat.APPS) continue
+        val arr = JSONArray()
+        for (p in res.paths[c] ?: emptyList<String>()) arr.put(p)
+        obj.put(c.name, arr)
+      }
+      prefs.edit().putString("scan", obj.toString()).putInt("apps", apps).apply()
+    } catch (t: Throwable) {
+    }
+  }
+
+  private fun startScan(force: Boolean) {
+    if (scanning) {
+      homeRefresh.isRefreshing = false
+      return
+    }
+    scanning = true
+    if (scan == null) loadCachedScan()
+    updateCounts()
+    io.execute {
+      val roots = ArrayList<String>()
+      roots.add(root)
+      for (p in storageSources()) if (!roots.contains(p.second)) roots.add(p.second)
+      val res = try {
+        Scanner.scan(roots)
+      } catch (t: Throwable) {
+        ScanResult()
+      }
+      val apps = try {
+        packageManager.getInstalledApplications(0).size
+      } catch (t: Throwable) {
+        0
+      }
+      scan = res
+      appCount = apps
+      saveScan(res, apps)
+      runOnUiThread {
+        scanning = false
+        homeRefresh.isRefreshing = false
+        updateCounts()
+      }
+    }
+  }
+
+  private fun updateCounts() {
+    for (i in 0 until catGrid.childCount) {
+      val row = catGrid.getChildAt(i) as? LinearLayout ?: continue
+      for (j in 0 until row.childCount) {
+        val cell = row.getChildAt(j)
+        val cat = cell.tag as? Cat ?: continue
+        cell.findViewById<TextView>(R.id.catCount).text = countLabel(cat)
+      }
+    }
+  }
+
+  private fun countLabel(c: Cat): String {
+    if (c == Cat.APPS) return getString(R.string.apps_count, appCount)
+    val s = scan ?: return if (scanning) getString(R.string.scanning) else "—"
+    return getString(R.string.items_count, s.counts[c] ?: 0)
+  }
+
+  private fun buildCategoryGrid() {
+    if (catGrid.childCount > 0) return
+    val cats = Cat.values()
+    var row: LinearLayout? = null
+    for ((i, c) in cats.withIndex()) {
+      if (i % 3 == 0) {
+        row = LinearLayout(this).apply {
+          orientation = LinearLayout.HORIZONTAL
+          layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+          )
+        }
+        catGrid.addView(row)
+      }
+      val cell = categoryCell(c)
+      cell.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+      row?.addView(cell)
+    }
+    val rem = cats.size % 3
+    if (rem != 0) {
+      for (i in 0 until (3 - rem)) {
+        val spacer = View(this)
+        spacer.layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+        row?.addView(spacer)
+      }
+    }
+  }
+
+  private fun categoryCell(c: Cat): View {
+    val v = layoutInflater.inflate(R.layout.category_card, catGrid, false)
+    v.tag = c
+    val box = v.findViewById<FrameLayout>(R.id.iconBox)
+    val icon = v.findViewById<ImageView>(R.id.icon)
+    val base = ContextCompat.getColor(this, c.colorRes)
+    box.background = GradientDrawable().apply {
+      cornerRadius = dp(11f)
+      setColor(ColorUtils.setAlphaComponent(base, 46))
+    }
+    icon.setImageResource(c.iconRes)
+    icon.imageTintList = ColorStateList.valueOf(base)
+    v.findViewById<TextView>(R.id.catName).text = getString(c.labelRes)
+    v.findViewById<TextView>(R.id.catCount).text = countLabel(c)
+    v.setOnClickListener { showCategory(c) }
+    return v
+  }
+
+  private fun buildSections() {
+    sections.removeAllViews()
+    val sourceRows = ArrayList<Row>()
+    for (p in storageSources()) {
+      val f = File(p.second)
+      val sub = try {
+        val st = StatFs(p.second)
+        getString(R.string.free_of, fmtSizeShort(st.availableBlocksLong * st.blockSizeLong))
+      } catch (t: Throwable) {
+        ""
+      }
+      sourceRows.add(
+        Row(p.first, sub, R.drawable.ic_sdcard, R.color.tint_doc, { showBrowser(p.second) }, null)
+      )
+    }
+    addSection(getString(R.string.sources), sourceRows)
+
+    val quick = ArrayList<Row>()
+    for (p in pins()) {
+      val f = File(p)
+      if (!f.exists()) continue
+      quick.add(
+        Row(
+          f.name, p, R.drawable.ic_folder, R.color.tint_folder,
+          { showBrowser(p) },
+          { unpin(p) }
+        )
+      )
+    }
+    quick.add(
+      Row(
+        getString(R.string.add_folder), "", R.drawable.ic_new_folder, R.color.nakl_blue_light,
+        { addPinDialog() },
+        null
+      )
+    )
+    addSection(getString(R.string.quick_access), quick)
+  }
+
+  private class Row(
+    val label: String,
+    val sub: String,
+    val icon: Int,
+    val tint: Int,
+    val onClick: () -> Unit,
+    val onLong: (() -> Unit)?
+  )
+
+  private fun addSection(title: String, rows: List<Row>) {
+    val header = LinearLayout(this).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      setPadding(dp(8f).toInt(), dp(14f).toInt(), dp(8f).toInt(), dp(8f).toInt())
+    }
+    val titleView = TextView(this).apply {
+      text = title
+      textSize = 15f
+      setTextColor(getColor(R.color.text_primary))
+      setTypeface(typeface, android.graphics.Typeface.BOLD)
+      layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+    }
+    val chevron = ImageView(this).apply {
+      setImageResource(R.drawable.ic_chevron)
+      imageTintList = ColorStateList.valueOf(ContextCompat.getColor(this@Main, R.color.text_secondary))
+      layoutParams = LinearLayout.LayoutParams(dp(18f).toInt(), dp(18f).toInt())
+    }
+    header.addView(titleView)
+    header.addView(chevron)
+    sections.addView(header)
+
+    val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    for (r in rows) body.addView(rowView(r))
+    sections.addView(body)
+
+    header.setOnClickListener {
+      val show = body.visibility != View.VISIBLE
+      body.visibility = if (show) View.VISIBLE else View.GONE
+      chevron.rotation = if (show) 0f else -90f
+    }
+  }
+
+  private fun rowView(r: Row): View {
+    val v = LinearLayout(this).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      setPadding(dp(10f).toInt(), dp(10f).toInt(), dp(10f).toInt(), dp(10f).toInt())
+      isClickable = true
+      setOnClickListener { r.onClick() }
+    }
+    if (r.onLong != null) {
+      v.setOnLongClickListener {
+        r.onLong.invoke()
+        true
+      }
+    }
+    val icon = ImageView(this).apply {
+      setImageResource(r.icon)
+      imageTintList = ColorStateList.valueOf(ContextCompat.getColor(this@Main, r.tint))
+      layoutParams = LinearLayout.LayoutParams(dp(22f).toInt(), dp(22f).toInt())
+    }
+    val texts = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+      layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+      setPadding(dp(14f).toInt(), 0, 0, 0)
+    }
+    texts.addView(TextView(this).apply {
+      text = r.label
+      textSize = 14f
+      setTextColor(getColor(R.color.text_primary))
+      maxLines = 1
+      ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+    })
+    if (r.sub.isNotEmpty()) {
+      texts.addView(TextView(this).apply {
+        text = r.sub
+        textSize = 11.5f
+        setTextColor(getColor(R.color.text_secondary))
+        maxLines = 1
+        ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+      })
+    }
+    v.addView(icon)
+    v.addView(texts)
+    return v
+  }
+
+  private fun pins(): List<String> {
+    val raw = prefs.getString("pins", null)
+    if (raw == null) {
+      val defaults = ArrayList<String>()
+      for (n in listOf("DCIM", "Download", "Documents", "Pictures")) {
+        val f = File(root, n)
+        if (f.isDirectory) defaults.add(f.absolutePath)
+      }
+      prefs.edit().putString("pins", JSONArray(defaults).toString()).apply()
+      return defaults
+    }
+    val out = ArrayList<String>()
+    try {
+      val arr = JSONArray(raw)
+      for (i in 0 until arr.length()) out.add(arr.getString(i))
+    } catch (t: Throwable) {
+    }
+    return out
+  }
+
+  private fun addPinDialog() {
+    val f = File(loc.substringBefore("!/"))
+    val dirs = ArrayList<String>()
+    for (k in (f.listFiles() ?: emptyArray())) {
+      if (k.isDirectory && !k.name.startsWith(".")) dirs.add(k.absolutePath)
+    }
+    dirs.sort()
+    if (dirs.isEmpty()) {
+      snack(getString(R.string.err_generic))
+      return
+    }
+    val labels = dirs.map { File(it).name }
+    MaterialAlertDialogBuilder(this)
+      .setTitle(R.string.add_folder)
+      .setItems(labels.toTypedArray()) { _, i ->
+        val cur = pins().toMutableList()
+        if (!cur.contains(dirs[i])) cur.add(dirs[i])
+        prefs.edit().putString("pins", JSONArray(cur).toString()).apply()
+        snack(getString(R.string.pinned_added))
+        buildSections()
+      }
+      .show()
+  }
+
+  private fun unpin(path: String) {
+    val cur = pins().toMutableList()
+    cur.remove(path)
+    prefs.edit().putString("pins", JSONArray(cur).toString()).apply()
+    buildSections()
+  }
+
+  private fun refreshStorage() {
+    try {
+      val st = StatFs(root)
+      val total = st.blockCountLong * st.blockSizeLong
+      val free = st.availableBlocksLong * st.blockSizeLong
+      val used = (total - free).coerceAtLeast(0L)
+      usedText.text = fmtSizeShort(used)
+      totalText.text = fmtSizeShort(total)
+      storageBar.max = 1000
+      storageBar.progress = if (total > 0) ((used * 1000) / total).toInt() else 0
+      storageSub.text = getString(R.string.storage_sub, fmtSizeShort(free), fmtSizeShort(total))
+    } catch (t: Throwable) {
+    }
+  }
+
+  // ---------------- menus ----------------
+
+  private fun overflow(anchor: View) {
+    val popup = PopupMenu(this, anchor)
+    popup.menuInflater.inflate(R.menu.menu_main, popup.menu)
+    popup.setOnMenuItemClickListener { item ->
+      when (item.itemId) {
+        R.id.m_shizuku -> connect()
+        R.id.m_images_pdf -> imagesPdf()
+        R.id.m_text_pdf -> textPdf()
+        R.id.m_update -> update()
+        R.id.m_settings -> settings()
+        R.id.m_about -> about()
+        else -> return@setOnMenuItemClickListener false
+      }
+      true
+    }
+    popup.show()
+  }
+
+  private fun fabMenu() {
+    val popup = PopupMenu(this, fab)
+    popup.menu.add(0, 1, 0, getString(R.string.new_folder))
+    val pasteItem = popup.menu.add(0, 2, 1, getString(R.string.paste))
+    pasteItem.isEnabled = clip != null
+    if (loc.contains("!/")) {
+      popup.menu.add(0, 3, 2, getString(R.string.extract_all))
+    }
+    popup.setOnMenuItemClickListener { item ->
+      when (item.itemId) {
+        1 -> newFolder()
+        2 -> paste()
+        3 -> extractAll()
+      }
+      true
+    }
+    popup.show()
+  }
+
+  private fun settings() {
+    val box = MaterialCheckBox(this).apply {
+      text = getString(R.string.show_hidden)
+      isChecked = prefs.getBoolean("hidden", false)
+    }
+    val wrap = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+      setPadding(dp(56f).toInt(), dp(28f).toInt(), dp(56f).toInt(), 0)
+      addView(box)
+    }
+    MaterialAlertDialogBuilder(this)
+      .setTitle(R.string.settings)
+      .setView(wrap)
+      .setPositiveButton(R.string.ok) { _, _ ->
+        prefs.edit().putBoolean("hidden", box.isChecked).apply()
+        refreshCurrent()
+      }
+      .setNegativeButton(R.string.cancel, null)
+      .show()
+  }
+
+  private fun about() {
+    val body = getString(
+      R.string.about_body,
+      BuildConfig.VERSION_NAME,
+      BuildConfig.VERSION_CODE,
+      BuildConfig.REPO
+    ) + "\n\n" + getString(R.string.licences) + ":\n" + getString(R.string.licences_body)
+    MaterialAlertDialogBuilder(this)
+      .setTitle(R.string.about)
+      .setMessage(body)
+      .setPositiveButton(R.string.ok, null)
+      .show()
+  }
+
+  private fun update() {
+    snack(getString(R.string.working))
+    io.execute {
+      var error: String? = null
+      var url: String? = null
+      var newer = false
+      try {
+        val json = URL("https://api.github.com/repos/${BuildConfig.REPO}/releases/latest").readText()
+        val obj = JSONObject(json)
+        val tag = obj.getString("tag_name").removePrefix("v").toIntOrNull() ?: 0
+        if (tag > BuildConfig.VERSION_CODE) {
+          newer = true
+          url = obj.getJSONArray("assets").getJSONObject(0).getString("browser_download_url")
+        }
+      } catch (t: Throwable) {
+        error = t.message ?: t.toString()
+      }
+      val e = error
+      val u = url
+      val n = newer
+      runOnUiThread {
+        when {
+          e != null -> snack(e)
+          n && u != null -> {
+            snack(getString(R.string.update_found))
+            try {
+              startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)))
+            } catch (t: Throwable) {
+              snack(getString(R.string.err_generic))
+            }
+          }
+          else -> snack(getString(R.string.up_to_date))
+        }
+      }
+    }
+  }
+
+  // ---------------- shizuku ----------------
+
+  private fun autoShizuku() {
+    try {
+      if (!Shizuku.pingBinder()) return
+      if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) bind()
+    } catch (t: Throwable) {
     }
   }
 
   private fun connect() {
-    if (!Shizuku.pingBinder()) { toast("شغّل تطبيق Shizuku الأول"); return }
-    if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-      Shizuku.requestPermission(1); toast("وافق وبعدين دوس تاني"); return
-    }
-    Shizuku.bindUserService(Shizuku.UserServiceArgs(ComponentName(packageName, ShellService::class.java.name))
-      .processNameSuffix("shell").version(BuildConfig.VERSION_CODE), conn)
-  }
-
-  private fun menu(f: String) {
-    AlertDialog.Builder(this).setTitle(File(f).name).setItems(arrayOf("نسخ", "قص", "مشاركة", "مسح")) { _, i ->
-      when (i) {
-        0, 1 -> { clip = f; move = i == 1 }
-        2 -> send(f, Intent.ACTION_SEND)
-        else -> AlertDialog.Builder(this).setMessage("تمسح ${File(f).name} نهائي؟")
-          .setPositiveButton("امسح") { _, _ -> bg({ sh("rm", "-rf", f) }) { load() } }
-          .setNegativeButton("إلغاء", null).show()
-      }
-    }.show()
-  }
-
-  private fun paste() {
-    val src = clip ?: return run { toast("انسخ حاجة الأول") }
-    val to = "$dir/${File(src).name}"
-    if ("$dir/".startsWith("$src/")) { toast("مينفعش تلصق الفولدر جوه نفسه"); return }
-    val moving = move
-    toast("جاري النقل...")
-    bg({
-      if (!sh("ls", "-d", to).startsWith("ERR:")) "ERR:فيه ملف بنفس الاسم"
-      else if (moving) sh("mv", src, to) else sh("cp", "-r", src, to)
-    }) { if (moving) clip = null; toast("تم"); load() }
-  }
-
-  private fun send(f: String, action: String) {
     try {
-      val uri = FileProvider.getUriForFile(this, "$packageName.files", File(f))
-      val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(File(f).extension.lowercase()) ?: "*/*"
-      val i = Intent(action).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-      if (action == Intent.ACTION_SEND) i.setType(type).putExtra(Intent.EXTRA_STREAM, uri) else i.setDataAndType(uri, type)
-      startActivity(Intent.createChooser(i, File(f).name))
-    } catch (e: Exception) { toast("مش قادر أفتح الملف، انسخه بره الأول") }
+      if (!Shizuku.pingBinder()) {
+        snack(getString(R.string.shizuku_missing))
+        return
+      }
+      if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+        Shizuku.requestPermission(1)
+        snack(getString(R.string.shizuku_allow))
+        return
+      }
+      bind()
+    } catch (t: Throwable) {
+      snack("Shizuku: ${t.message}")
+    }
   }
 
-  private fun save(doc: PdfDocument): String {
-    val folder = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS).apply { mkdirs() }
+  private fun bind() {
+    try {
+      Shizuku.bindUserService(
+        Shizuku.UserServiceArgs(ComponentName(packageName, ShellService::class.java.name))
+          .processNameSuffix("shell")
+          .version(BuildConfig.VERSION_CODE),
+        conn
+      )
+    } catch (t: Throwable) {
+      snack("Shizuku: ${t.message}")
+    }
+  }
+
+  // ---------------- pdf ----------------
+
+  private fun savePdf(doc: PdfDocument): String {
+    val folder = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
+    if (!folder.exists()) folder.mkdirs()
     val f = File(folder, "nakl_${System.currentTimeMillis()}.pdf")
     f.outputStream().use { doc.writeTo(it) }
     doc.close()
-    return f.path
+    return f.absolutePath
   }
 
   private fun imagesPdf() {
-    val d = dir
-    bg({
-      val files = File(d).listFiles { f -> f.extension.lowercase() in listOf("jpg", "jpeg", "png", "webp") }?.sortedBy { it.name }
-      if (files.isNullOrEmpty()) return@bg "ERR:افتح فولدر فيه صور"
-      val doc = PdfDocument()
-      files.forEachIndexed { i, f ->
-        val bmp = ImageDecoder.decodeBitmap(ImageDecoder.createSource(f)) { dec, info, _ ->
-          dec.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-          dec.setTargetSampleSize(maxOf(1, maxOf(info.size.width, info.size.height) / 1600))
+    val d = loc.substringBefore("!/")
+    snack(getString(R.string.working))
+    io.execute {
+      var error: String? = null
+      var path: String? = null
+      try {
+        val files = File(d).listFiles { f ->
+          extOf(f.name) in listOf("jpg", "jpeg", "png", "webp")
+        }?.sortedBy { it.name }
+        if (files.isNullOrEmpty()) {
+          error = getString(R.string.pdf_no_images)
+        } else {
+          val doc = PdfDocument()
+          files.forEachIndexed { i, f ->
+            val bmp = ImageDecoder.decodeBitmap(ImageDecoder.createSource(f)) { dec, info, _ ->
+              dec.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+              val side = maxOf(info.size.width, info.size.height)
+              if (side > 1600) dec.setTargetSampleSize(maxOf(1, side / 1600))
+            }
+            val page = doc.startPage(PdfDocument.PageInfo.Builder(595, 842, i + 1).create())
+            val s = minOf(595f / bmp.width, 842f / bmp.height)
+            val w = bmp.width * s
+            val h = bmp.height * s
+            page.canvas.drawBitmap(
+              bmp, null,
+              RectF((595 - w) / 2f, (842 - h) / 2f, (595 + w) / 2f, (842 + h) / 2f),
+              Paint(Paint.FILTER_BITMAP_FLAG)
+            )
+            doc.finishPage(page)
+            bmp.recycle()
+          }
+          path = savePdf(doc)
         }
-        val page = doc.startPage(PdfDocument.PageInfo.Builder(595, 842, i + 1).create())
-        val s = minOf(595f / bmp.width, 842f / bmp.height)
-        val w = bmp.width * s
-        val h = bmp.height * s
-        page.canvas.drawBitmap(bmp, null, RectF((595 - w) / 2, (842 - h) / 2, (595 + w) / 2, (842 + h) / 2), Paint(Paint.FILTER_BITMAP_FLAG))
-        doc.finishPage(page); bmp.recycle()
+      } catch (t: Throwable) {
+        error = t.message ?: t.toString()
       }
-      save(doc)
-    }) { toast("اتحفظ: $it") }
+      val e = error
+      val p = path
+      runOnUiThread {
+        if (p != null) snack(getString(R.string.pdf_saved, p))
+        else snack(e ?: getString(R.string.err_generic))
+      }
+    }
   }
 
   private fun textPdf() {
     val input = EditText(this).apply { minLines = 6 }
-    AlertDialog.Builder(this).setTitle("اكتب النص").setView(input).setPositiveButton("حفظ PDF") { _, _ ->
-      val t = input.text.toString()
-      bg({
-        val l = StaticLayout.Builder.obtain(t, 0, t.length, TextPaint().apply { textSize = 14f; isAntiAlias = true }, 515).build()
-        val doc = PdfDocument()
-        var line = 0
-        var n = 1
-        while (line < l.lineCount) {
-          val top = l.getLineTop(line)
-          var end = line
-          while (end < l.lineCount && l.getLineBottom(end) - top <= 762) end++
-          val page = doc.startPage(PdfDocument.PageInfo.Builder(595, 842, n++).create())
-          page.canvas.translate(40f, 40f - top)
-          page.canvas.clipRect(0, top, 515, l.getLineBottom(end - 1))
-          l.draw(page.canvas)
-          doc.finishPage(page); line = end
+    MaterialAlertDialogBuilder(this)
+      .setTitle(R.string.pdf_text_title)
+      .setView(input)
+      .setPositiveButton(R.string.pdf_save) { _, _ ->
+        val text = input.text.toString()
+        snack(getString(R.string.working))
+        io.execute {
+          var error: String? = null
+          var path: String? = null
+          try {
+            val layout = StaticLayout.Builder
+              .obtain(text, 0, text.length, TextPaint().apply {
+                textSize = 14f
+                isAntiAlias = true
+              }, 515)
+              .build()
+            val doc = PdfDocument()
+            var line = 0
+            var pageNo = 1
+            while (line < layout.lineCount) {
+              val top = layout.getLineTop(line)
+              var end = line
+              while (end < layout.lineCount && layout.getLineBottom(end) - top <= 762) end++
+              if (end == line) end = line + 1
+              val page = doc.startPage(PdfDocument.PageInfo.Builder(595, 842, pageNo++).create())
+              page.canvas.translate(40f, 40f - top)
+              page.canvas.clipRect(0, top, 515, layout.getLineBottom(end - 1))
+              layout.draw(page.canvas)
+              doc.finishPage(page)
+              line = end
+            }
+            if (layout.lineCount == 0) {
+              val blank = doc.startPage(PdfDocument.PageInfo.Builder(595, 842, 1).create())
+              doc.finishPage(blank)
+            }
+            path = savePdf(doc)
+          } catch (t: Throwable) {
+            error = t.message ?: t.toString()
+          }
+          val e = error
+          val p = path
+          runOnUiThread {
+            if (p != null) snack(getString(R.string.pdf_saved, p))
+            else snack(e ?: getString(R.string.err_generic))
+          }
         }
-        save(doc)
-      }) { toast("اتحفظ: $it") }
-    }.show()
+      }
+      .setNegativeButton(R.string.cancel, null)
+      .show()
   }
 
-  private fun update() = bg({ URL("https://api.github.com/repos/${BuildConfig.REPO}/releases/latest").readText() }) {
-    val j = JSONObject(it)
-    if (j.getString("tag_name").removePrefix("v").toInt() > BuildConfig.VERSION_CODE)
-      startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(j.getJSONArray("assets").getJSONObject(0).getString("browser_download_url"))))
-    else toast("انت على آخر نسخة")
+  // ---------------- helpers ----------------
+
+  private fun snack(msg: String) {
+    Snackbar.make(findViewById(R.id.root), msg, Snackbar.LENGTH_LONG).show()
   }
+
+  private fun sh(vararg c: String): String = remote?.run(arrayOf(*c)) ?: shell(c)
+
+  private fun dp(v: Float): Float = v * resources.displayMetrics.density
 }

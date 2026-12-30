@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Nakl" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/nakl_blue</item>
+        <item name="colorOnPrimary">@color/white</item>
+        <item name="colorPrimaryContainer">@color/nakl_blue_dark</item>
+        <item name="colorOnPrimaryContainer">@color/white</item>
+        <item name="colorSecondary">@color/nakl_amber</item>
+        <item name="colorOnSecondary">#141414</item>
+        <item name="android:colorBackground">@color/nakl_surface</item>
+        <item name="colorSurface">@color/nakl_surface</item>
+        <item name="colorSurfaceContainer">@color/nakl_surface_high</item>
+        <item name="android:statusBarColor">@color/nakl_surface</item>
+        <item name="android:navigationBarColor">@color/nakl_surface</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:textColorPrimary">@color/text_primary</item>
+    </style>
+</resources>
