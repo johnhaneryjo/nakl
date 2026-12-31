@@ -14,11 +14,12 @@ jobs:
       - run: ./gradlew assembleRelease --no-daemon --stacktrace
       - name: Publish release
         run: |
-          tag="v${{ github.run_number }}"
+          vc=$((100 + GITHUB_RUN_NUMBER))
+          tag="v$vc"
           apk=app/build/outputs/apk/release/app-release.apk
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "release $tag already exists, leaving it alone"
             exit 0
           fi
-          gh release create "$tag" "$apk" --title "$tag"
+          gh release create "$tag" "$apk" --title "nakl $vc"
         env: { GH_TOKEN: '${{ github.token }}' }
