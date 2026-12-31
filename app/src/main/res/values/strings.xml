@@ -166,4 +166,23 @@
     <string name="folder">فولدر</string>
     <string name="folder_items">%1$s عنصر</string>
     <string name="selected_none">—</string>
+
+    <string name="settings_appearance">الشكل</string>
+    <string name="settings_browsing">المتصفح</string>
+    <string name="settings_storage">التخزين</string>
+    <string name="settings_updates">التحديثات</string>
+    <string name="settings_about">عن التطبيق</string>
+    <string name="settings_accent_sub">اختار لون الواجهة</string>
+    <string name="settings_hidden_sub">اعرض الملفات اللي اسمها يبدأ بنقطة</string>
+    <string name="settings_cache">مسح كاش الصور المصغرة</string>
+    <string name="settings_cache_sub">فضّي المساحة اللي واخدها الصور المصغرة</string>
+    <string name="settings_cache_done">اتمسح كاش الصور المصغرة</string>
+    <string name="settings_shizuku_sub">دوس عشان تشوف حالة الصلاحية</string>
+    <string name="settings_check_updates">تحقق من التحديثات</string>
+    <string name="settings_check_updates_sub">يدوّر على نسخة جديدة</string>
+    <string name="settings_check_updates_hint">انت على الإصدار %1$s. التحديث بيتنزّل من الإصدارات على GitHub.</string>
+    <string name="settings_version">الإصدار</string>
+    <string name="shizuku_permission">صلاحية Shizuku</string>
+    <string name="shizuku_installed">متثبت</string>
+    <string name="shizuku_running">شغّال</string>
 </resources>

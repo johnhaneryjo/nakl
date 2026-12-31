@@ -1535,7 +1535,7 @@ class Main : AppCompatActivity() {
         { shizukuStatus() }
       )
     )
-    addSection(getString(R.string.sources), sourceRows)
+    addSection(getString(R.string.sources), R.drawable.ic_sdcard, sourceRows)
 
     val quick = ArrayList<Row>()
     for (p in pins()) {
@@ -1556,7 +1556,7 @@ class Main : AppCompatActivity() {
         null
       )
     )
-    addSection(getString(R.string.quick_access), quick)
+    addSection(getString(R.string.quick_access), R.drawable.ic_recent, quick)
   }
 
   private class Row(
@@ -1568,7 +1568,7 @@ class Main : AppCompatActivity() {
     val onLong: (() -> Unit)?
   )
 
-  private fun addSection(title: String, rows: List<Row>) {
+  private fun addSection(title: String, iconRes: Int, rows: List<Row>) {
     val header = LinearLayout(this).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
@@ -1586,6 +1586,11 @@ class Main : AppCompatActivity() {
       imageTintList = ColorStateList.valueOf(ContextCompat.getColor(this@Main, R.color.text_secondary))
       layoutParams = LinearLayout.LayoutParams(dp(18f).toInt(), dp(18f).toInt())
     }
+    header.addView(ImageView(this).apply {
+      setImageResource(iconRes)
+      imageTintList = ColorStateList.valueOf(ContextCompat.getColor(this@Main, R.color.text_secondary))
+      layoutParams = LinearLayout.LayoutParams(dp(18f).toInt(), dp(18f).toInt()).apply { marginEnd = dp(8f).toInt() }
+    })
     header.addView(titleView)
     header.addView(chevron)
     sections.addView(header)
@@ -1768,7 +1773,7 @@ class Main : AppCompatActivity() {
       R.id.m_wifi -> toggleWifi()
       R.id.m_link -> linkDevice()
       R.id.m_update -> update()
-        R.id.m_settings -> settings()
+        R.id.m_settings -> startActivity(android.content.Intent(this, SettingsActivity::class.java))
         R.id.m_about -> about()
         else -> return@setOnMenuItemClickListener false
       }

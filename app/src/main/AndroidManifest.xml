@@ -35,6 +35,12 @@
       </intent-filter>
     </activity>
 
+    <activity
+        android:name=".SettingsActivity"
+        android:exported="false"
+        android:label="@string/settings"
+        android:theme="@style/Theme.Nakl" />
+
     <provider
         android:name="rikka.shizuku.ShizukuProvider"
         android:authorities="${applicationId}.shizuku"
