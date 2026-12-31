@@ -2,21 +2,36 @@
 <resources>
     <style name="Theme.Nakl" parent="Theme.Material3.Dark.NoActionBar">
         <item name="colorPrimary">@color/nakl_blue</item>
-        <item name="colorOnPrimary">#04220F</item>
+        <item name="colorOnPrimary">#062012</item>
         <item name="colorPrimaryContainer">@color/nakl_blue_dark</item>
         <item name="colorOnPrimaryContainer">@color/nakl_blue_light</item>
         <item name="colorSecondary">@color/nakl_blue</item>
-        <item name="colorOnSecondary">#04220F</item>
+        <item name="colorOnSecondary">#062012</item>
+        <item name="colorSecondaryContainer">@color/nakl_blue_dark</item>
+        <item name="colorOnSecondaryContainer">@color/nakl_blue_light</item>
         <item name="android:colorBackground">@color/nakl_surface</item>
         <item name="colorSurface">@color/nakl_surface</item>
+        <item name="colorSurfaceContainerLowest">@color/nakl_surface</item>
+        <item name="colorSurfaceContainerLow">@color/nakl_surface_high</item>
         <item name="colorSurfaceContainer">@color/card_bg</item>
+        <item name="colorSurfaceContainerHigh">@color/card_bg2</item>
+        <item name="colorSurfaceContainerHighest">@color/track</item>
+        <item name="colorSurfaceVariant">@color/card_bg2</item>
+        <item name="colorOnSurface">@color/text_primary</item>
+        <item name="colorOnSurfaceVariant">@color/text_secondary</item>
+        <item name="colorOutline">@color/crumb_sep</item>
+        <item name="colorOutlineVariant">@color/track</item>
         <item name="android:statusBarColor">@color/nakl_surface</item>
         <item name="android:navigationBarColor">@color/nakl_surface</item>
         <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowBackground">@color/nakl_surface</item>
+        <item name="android:enforceStatusBarContrast">false</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
         <item name="android:textColorPrimary">@color/text_primary</item>
+        <item name="android:textColorSecondary">@color/text_secondary</item>
         <item name="materialButtonStyle">@style/Widget.Nakl.Button</item>
     </style>
-
     <style name="Widget.Nakl.Button" parent="Widget.Material3.Button">
         <item name="cornerRadius">26dp</item>
         <item name="android:minHeight">52dp</item>

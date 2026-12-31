@@ -1,30 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- NAKL AMOLED palette: true black canvas with restrained elevated surfaces. -->
     <color name="nakl_blue">#35D07F</color>
-    <color name="nakl_blue_light">#6BE8A8</color>
+    <color name="nakl_blue_light">#78E6A9</color>
     <color name="nakl_blue_dark">#123A2A</color>
     <color name="nakl_amber">#F5B942</color>
-    <color name="nakl_surface">#07080A</color>
-    <color name="nakl_surface_high">#0E1013</color>
-    <color name="card_bg">#16191C</color>
-    <color name="card_bg2">#1D2125</color>
-    <color name="track">#232A30</color>
-    <color name="ripple">#33FFFFFF</color>
-    <color name="text_primary">#F2F4F5</color>
-    <color name="text_secondary">#8C9499</color>
-    <color name="crumb_text">#C3CACE</color>
-    <color name="crumb_sep">#4A5157</color>
-    <color name="sel_bg">#1C3A2B</color>
-    <color name="tint_folder">#4FA8FF</color>
-    <color name="tint_image">#4FA8FF</color>
-    <color name="tint_video">#FF5C5C</color>
-    <color name="tint_audio">#C084FC</color>
-    <color name="tint_pdf">#FF7A6B</color>
-    <color name="tint_doc">#4FA8FF</color>
+    <color name="nakl_surface">#000000</color>
+    <color name="nakl_surface_high">#09090B</color>
+    <color name="card_bg">#111113</color>
+    <color name="card_bg2">#19191C</color>
+    <color name="track">#252529</color>
+    <color name="ripple">#24FFFFFF</color>
+    <color name="text_primary">#F5F5F7</color>
+    <color name="text_secondary">#A1A1AA</color>
+    <color name="crumb_text">#D4D4D8</color>
+    <color name="crumb_sep">#52525B</color>
+    <color name="sel_bg">#123322</color>
+    <color name="tint_folder">#78AFFF</color>
+    <color name="tint_image">#78AFFF</color>
+    <color name="tint_video">#FF6B6B</color>
+    <color name="tint_audio">#C4A1FF</color>
+    <color name="tint_pdf">#FF8177</color>
+    <color name="tint_doc">#78AFFF</color>
     <color name="tint_apk">#35D07F</color>
     <color name="tint_zip">#F5B942</color>
-    <color name="tint_text">#94A3B8</color>
-    <color name="tint_file">#9CA3AF</color>
-    <color name="icon_bg">#0E2A47</color>
+    <color name="tint_text">#A1A1AA</color>
+    <color name="tint_file">#A1A1AA</color>
+    <color name="icon_bg">#101D17</color>
     <color name="white">#FFFFFF</color>
 </resources>
