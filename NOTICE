@@ -1,0 +1,18 @@
+nakl
+Copyright (C) 2026 John Henry
+Modifications: rebranding, package identity, Arabic localisation, release pipeline.
+
+This program is a modified version of ROSE
+(https://github.com/NarayanChetri/ROSE),
+Copyright (C) Narayan Chetri and the ROSE contributors.
+
+nakl is free software: you can redistribute it and/or modify it under the terms of
+the GNU General Public License as published by the Free Software Foundation, either
+version 3 of the License, or (at your option) any later version.
+
+nakl is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR
+PURPOSE. See the GNU General Public License for more details.
+
+The full licence text is in LICENSE. No additional or conflicting terms apply to
+nakl; it is distributed under GPL-3.0 exactly, as the work it derives from requires.

@@ -604,14 +604,14 @@ fun HomeScreen(
                                 Spacer(modifier = Modifier.width(16.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Storage Permission Required",
+                                        text = "محتاج صلاحية التخزين",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onErrorContainer
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = "ROSE needs All Files Access to browse and manage your storage.",
+                                        text = stringResource(R.string.storage_permission_required_desc),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f)
                                     )
@@ -2171,8 +2171,8 @@ private fun StorageSection(
                                         if (activity != null && BiometricSecurityManager.isBiometricAvailable(context)) {
                                             BiometricSecurityManager.authenticate(
                                                 activity = activity,
-                                                title = "Unlock ${device.name}",
-                                                subtitle = "Scan fingerprint to access this folder",
+                                                title = "افتح ${device.name}",
+                                                subtitle = "امسح بصمتك عشان تدخل المجلد ده",
                                                 onSuccess = {
                                                     onOpenPath(device.path)
                                                 },
@@ -2210,15 +2210,15 @@ private fun StorageSection(
                                             val isGdriveOrCloud = device.storageType == CustomStorageType.GOOGLE_DRIVE || device.isCloud || isLocked
                                             if (isGdriveOrCloud) {
                                                 DropdownMenuItem(
-                                                    text = { Text(if (isLocked) "Remove Fingerprint Lock" else "Lock with Fingerprint") },
+                                                    text = { Text(if (isLocked) "Remove Fingerprint Lock" else "قفل ببصمة الإصبع") },
                                                     onClick = {
                                                         showItemMenu = false
                                                         val activity = context as? androidx.fragment.app.FragmentActivity
                                                         if (activity != null && BiometricSecurityManager.isBiometricAvailable(context)) {
                                                             BiometricSecurityManager.authenticate(
                                                                 activity = activity,
-                                                                title = if (isLocked) "Unlock ${device.name}" else "Lock ${device.name}",
-                                                                subtitle = "Authenticate fingerprint to confirm",
+                                                                title = if (isLocked) "افتح ${device.name}" else "Lock ${device.name}",
+                                                                subtitle = "أكّد ببصمة الإصبع",
                                                                 onSuccess = {
                                                                     viewModel.setStorageLocked(device.path, !isLocked)
                                                                     Toast.makeText(
@@ -2460,7 +2460,7 @@ private fun StorageSection(
                     Spacer(modifier = Modifier.height(18.dp))
 
                     Text(
-                        text = "Lock Folder?",
+                        text = "تقفل المجلد؟",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -2507,7 +2507,7 @@ private fun StorageSection(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "Google Drive Folder",
+                                    text = "مجلد جوجل درايف",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -2534,8 +2534,8 @@ private fun StorageSection(
                             if (activity != null && BiometricSecurityManager.isBiometricAvailable(context)) {
                                 BiometricSecurityManager.authenticate(
                                     activity = activity,
-                                    title = "Lock $docName",
-                                    subtitle = "Confirm fingerprint to lock this folder",
+                                    title = "قفل $docName",
+                                    subtitle = "أكّد ببصمة الإصبع عشان تقفل المجلد ده",
                                     onSuccess = {
                                         viewModel.addCustomStorage(uri)
                                         viewModel.setStorageLocked(uri.toString(), true)
@@ -2565,7 +2565,7 @@ private fun StorageSection(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Lock with Fingerprint",
+                            text = "قفل ببصمة الإصبع",
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -2589,7 +2589,7 @@ private fun StorageSection(
                         shape = RoundedCornerShape(14.dp)
                     ) {
                         Text(
-                            text = "No, Keep Unlocked",
+                            text = "لأ، سيبها مفتوحة",
                             fontWeight = FontWeight.Medium
                         )
                     }
@@ -2661,7 +2661,7 @@ private fun StorageItemRow(
                 if (isLocked) {
                     Icon(
                         imageVector = Icons.Default.Lock,
-                        contentDescription = "Locked with fingerprint",
+                        contentDescription = "مقفول ببصمة الإصبع",
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(16.dp)
                     )

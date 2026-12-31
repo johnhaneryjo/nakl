@@ -451,7 +451,7 @@ fun FtpServerScreen(
                             title = stringResource(R.string.ftp_server_home_directory_title),
                             value = when (homeDirectory) {
                                 downloadsPath -> "Downloads"
-                                internalRootPath -> "Internal Storage"
+                                internalRootPath -> "الذاكرة الداخلية"
                                 else -> homeDirectory
                             },
                             enabled = !isRunning,
@@ -600,7 +600,7 @@ fun FtpServerScreen(
                 OutlinedTextField(
                     value = portText,
                     onValueChange = { portText = it.filter { char -> char.isDigit() } },
-                    label = { Text("Port (1024 - 65535)") },
+                    label = { Text("البورت (1024 - 65535)") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth()
@@ -718,7 +718,7 @@ fun FtpServerScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Current: $homeDirectory",
+                        text = "الحالي: $homeDirectory",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -732,7 +732,7 @@ fun FtpServerScreen(
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Downloads (Recommended)")
+                        Text("التنزيلات (مفضّل)")
                     }
                     OutlinedButton(
                         onClick = {
@@ -743,7 +743,7 @@ fun FtpServerScreen(
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Internal Storage")
+                        Text("الذاكرة الداخلية")
                     }
                 }
             },

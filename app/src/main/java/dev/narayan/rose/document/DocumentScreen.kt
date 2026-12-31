@@ -191,7 +191,7 @@ fun DocumentScreen(
             // Give the enter transition animation time to complete cleanly at 60fps
             delay(200)
 
-            loadProgressText = "Reading document…"
+            loadProgressText = "جاري قراءة المستند…"
             val loaded = withContext(Dispatchers.IO) {
                 when (source) {
                     is DocumentSource.FileSource -> {
@@ -216,7 +216,7 @@ fun DocumentScreen(
                 }
             }
 
-            loadProgressText = "Preparing lines…"
+            loadProgressText = "جاري تجهيز السطور…"
             val doc = withContext(Dispatchers.Default) {
                 DocumentData.create(
                     content = loaded.content,
@@ -774,7 +774,7 @@ fun DocumentScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "${doc.lineCount} lines  •  ${doc.content.length} chars",
+                            text = "${doc.lineCount} سطر  •  ${doc.content.length} حرف",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -856,7 +856,7 @@ fun DocumentScreen(
                                 enabled = searchMatches.isNotEmpty(),
                                 modifier = Modifier.size(32.dp)
                             ) {
-                                Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Previous match")
+                                Icon(Icons.Default.KeyboardArrowUp, contentDescription = "النتيجة اللي قبلها")
                             }
 
                             IconButton(
@@ -868,7 +868,7 @@ fun DocumentScreen(
                                 enabled = searchMatches.isNotEmpty(),
                                 modifier = Modifier.size(32.dp)
                             ) {
-                                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Next match")
+                                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "النتيجة اللي بعدها")
                             }
                         }
 

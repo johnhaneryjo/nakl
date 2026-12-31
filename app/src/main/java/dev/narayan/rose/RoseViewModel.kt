@@ -4069,7 +4069,7 @@ class RoseViewModel(application: Application) : AndroidViewModel(application) {
             val internalStats = try { StatFs(internalFile.path) } catch (e: Exception) { null }
             devices.add(
                 StorageDevice.Physical(
-                    name = "Internal Storage",
+                    name = "الذاكرة الداخلية",
                     path = internalFile.absolutePath,
                     totalBytes = internalStats?.totalBytes ?: 0L,
                     availableBytes = internalStats?.availableBytes ?: 0L,
@@ -4604,6 +4604,19 @@ class RoseViewModel(application: Application) : AndroidViewModel(application) {
      * - Always checks GitHub regardless of toggle or skipped version.
      * - Shows in-progress, up-to-date, or error states.
      */
+    /**
+     * The build number of the published APK. The CI writes it into the release body as
+     * "versionCode: N"; a plain numeric tag is accepted as a fallback. Null means we
+     * cannot tell, and the caller must not prompt.
+     */
+    private fun releaseVersionCode(body: String, tag: String): Int? {
+        Regex("versionCode\\s*[:=]\\s*(\\d+)").find(body)?.let {
+            return it.groupValues[1].toIntOrNull()
+        }
+        val plain = tag.trim().removePrefix("v").removePrefix("V")
+        return if (plain.isNotEmpty() && plain.all { it.isDigit() }) plain.toIntOrNull() else null
+    }
+
     fun checkForUpdates(isAutoCheck: Boolean = false) {
         if (isAutoCheck) {
             if (!autoCheckUpdates) return
@@ -4650,15 +4663,19 @@ class RoseViewModel(application: Application) : AndroidViewModel(application) {
                     val now = System.currentTimeMillis()
                     updatePreferences.setLastCheckTime(now)
 
-                    val currentVersion = BuildConfig.VERSION_NAME
-                    val isUpdateAvailable = SemanticVersion.isNewerVersion(currentVersion, tagName)
+                    // Compare build numbers, never the version name against a tag: a tag
+                    // like v12 would otherwise look newer than an app whose name is 3.0.
+                    // The release body carries the APK's own versionCode; if it is missing
+                    // and the tag is not a plain number, stay silent rather than prompt falsely.
+                    val remoteCode = releaseVersionCode(body, tagName)
+                    val isUpdateAvailable = remoteCode != null && remoteCode > BuildConfig.VERSION_CODE
 
                     if (isUpdateAvailable) {
                         if (isAutoCheck) {
                             val skipped = updatePreferences.getSkippedVersion()
                                 ?: skippedVersion
                                 ?: settings.skippedUpdateVersion
-                            if (!skipped.isNullOrBlank() && !SemanticVersion.isNewerVersion(skipped, tagName)) {
+                            if (!skipped.isNullOrBlank() && skipped.trim() == tagName.trim()) {
                                 return@launch
                             }
                         }

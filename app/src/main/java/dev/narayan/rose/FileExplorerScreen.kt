@@ -1671,7 +1671,7 @@ fun FileExplorerScreen(
                                                                 if (currentView == "Files" && viewModel.currentZipFile == null) {
                                                                     Spacer(modifier = Modifier.height(6.dp))
                                                                     Text(
-                                                                        text = "Tap below to create a file or folder",
+                                                                        text = "دوس تحت عشان تعمل ملف أو مجلد",
                                                                         style = MaterialTheme.typography.bodySmall,
                                                                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                                                                     )
@@ -2834,45 +2834,11 @@ fun AboutScreen(
             ) {
                 Column(modifier = Modifier.padding(vertical = 6.dp)) {
                     AboutItem(
-                        icon = Icons.Default.Person,
-                        title = stringResource(R.string.about_author_name),
-                        subtitle = stringResource(R.string.about_author_role)
-                    )
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 20.dp),
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
-                    )
-                    AboutItem(
                         icon = Icons.Default.Star,
-                        title = stringResource(R.string.about_star_github),
-                        subtitle = "Starring my repo will help me a lot!"
+                        title = stringResource(R.string.about_source),
+                        subtitle = stringResource(R.string.about_source_subtitle)
                     ) {
-                        uriHandler.openUri("https://github.com/NarayanChetri/ROSE")
-                    }
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 20.dp),
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
-                    )
-                    AboutItem(
-                        icon = Icons.Default.Email,
-                        title = stringResource(R.string.about_contact),
-                        subtitle = stringResource(R.string.about_contact_email)
-                    ) {
-                        uriHandler.openUri("mailto:Narayanchetri.dev@gmail.com")
-                    }
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 20.dp),
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
-                    )
-                    AboutItem(
-                        icon = Icons.Default.BugReport,
-                        title = "Report an Issue",
-                        subtitle = "Open a GitHub issue"
-                    ) {
-                        uriHandler.openUri("https://github.com/NarayanChetri/ROSE/issues")
+                        uriHandler.openUri("https://github.com/johnhaneryjo/nakl")
                     }
                 }
             }
@@ -3073,7 +3039,7 @@ fun MainTopBar(
                                                 BiometricSecurityManager.authenticate(
                                                     activity = activity,
                                                     title = if (isCurrentStorageLocked) "Unlock ${currentCustomStorage.name}" else "Lock ${currentCustomStorage.name}",
-                                                    subtitle = "Authenticate fingerprint to confirm",
+                                                    subtitle = "أكّد ببصمة الإصبع",
                                                     onSuccess = {
                                                         viewModel.setStorageLocked(currentCustomStorage.path, !isCurrentStorageLocked)
                                                         Toast.makeText(
@@ -3265,7 +3231,7 @@ fun Breadcrumbs(
                             Spacer(modifier = Modifier.width(4.dp))
                             Icon(
                                 imageVector = Icons.Default.Lock,
-                                contentDescription = "Locked with fingerprint",
+                                contentDescription = "مقفول ببصمة الإصبع",
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(14.dp)
                             )
@@ -3274,7 +3240,7 @@ fun Breadcrumbs(
                         Spacer(modifier = Modifier.width(2.dp))
                         Icon(
                             Icons.Default.ArrowDropDown,
-                            contentDescription = "Switch storage",
+                            contentDescription = "تغيير التخزين",
                             modifier = Modifier
                                 .size(18.dp)
                                 .rotate(if (showStorageDropdown) 180f else 0f),
@@ -3353,7 +3319,7 @@ fun Breadcrumbs(
                                                 Spacer(modifier = Modifier.width(6.dp))
                                                 Icon(
                                                     imageVector = Icons.Default.Lock,
-                                                    contentDescription = "Locked with fingerprint",
+                                                    contentDescription = "مقفول ببصمة الإصبع",
                                                     tint = MaterialTheme.colorScheme.primary,
                                                     modifier = Modifier.size(15.dp)
                                                 )
@@ -3401,7 +3367,7 @@ fun Breadcrumbs(
                                     {
                                         Icon(
                                             Icons.Default.Check,
-                                            contentDescription = "Selected",
+                                            contentDescription = "محدد",
                                             tint = devColor,
                                             modifier = Modifier.size(20.dp)
                                         )
@@ -3415,8 +3381,8 @@ fun Breadcrumbs(
                                             if (activity != null && BiometricSecurityManager.isBiometricAvailable(context)) {
                                                 BiometricSecurityManager.authenticate(
                                                     activity = activity,
-                                                    title = "Unlock $devDisplayName",
-                                                    subtitle = "Touch fingerprint sensor to open folder",
+                                                    title = "افتح $devDisplayName",
+                                                    subtitle = "المس حساس البصمة عشان تفتح المجلد",
                                                     onSuccess = {
                                                         onNavigate(File(dev.path))
                                                     },
@@ -5615,7 +5581,7 @@ fun CreateFolderDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit) {
                         IconButton(onClick = { folderName = "" }, modifier = Modifier.size(28.dp)) {
                             Icon(
                                 Icons.Default.Close,
-                                contentDescription = "Clear",
+                                contentDescription = "مسح",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                                 modifier = Modifier.size(18.dp)
                             )
@@ -5732,7 +5698,7 @@ fun CreateFileDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit) {
                         IconButton(onClick = { textFieldValue = androidx.compose.ui.text.input.TextFieldValue("") }, modifier = Modifier.size(28.dp)) {
                             Icon(
                                 Icons.Default.Close,
-                                contentDescription = "Clear",
+                                contentDescription = "مسح",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                                 modifier = Modifier.size(18.dp)
                             )
@@ -5911,7 +5877,7 @@ fun RenameDialog(initialName: String, onDismiss: () -> Unit, onRename: (String) 
                             IconButton(onClick = { textFieldValue = androidx.compose.ui.text.input.TextFieldValue("") }, modifier = Modifier.size(28.dp)) {
                                 Icon(
                                     Icons.Default.Close,
-                                    contentDescription = "Clear",
+                                    contentDescription = "مسح",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -6273,7 +6239,7 @@ fun RestrictedFolderView(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Check Again", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                Text("تحقق تاني", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -6459,7 +6425,7 @@ fun RemoteStorageEmptyView(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Connected",
+                        text = "متوصل",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = Color(0xFF15803D)

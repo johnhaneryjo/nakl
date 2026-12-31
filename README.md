@@ -19,7 +19,14 @@ not have, it is listed in the release notes.
 
 ## Licence
 
-GPL-3.0, the same licence as ROSE. See [LICENSE](LICENSE). The full source of every
+GPL-3.0, the same licence as ROSE. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+- ROSE, the work nakl derives from: Copyright (C) Narayan Chetri and the ROSE
+  contributors, GPL-3.0.
+- nakl, the modifications (rebranding, package identity, Arabic localisation,
+  release pipeline): Copyright (C) 2026 John Henry, released under the same GPL-3.0.
+
+nakl is a modified version of ROSE, not an original work. The full source of every
 nakl release is in this repository.
 
 Upstream project: <https://github.com/NarayanChetri/ROSE>
