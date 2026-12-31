@@ -8,18 +8,18 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
-      - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '8.7' }
       - run: echo "$KEY_B64" | base64 -d > app/key.jks
         env: { KEY_B64: '${{ secrets.KEY_B64 }}' }
-      - run: gradle assembleRelease
+      - run: chmod +x gradlew
+      - run: ./gradlew assembleRelease --no-daemon --stacktrace
       - name: Publish release
         run: |
-          tag="v${{ github.run_number }}"
+          vc=$((100 + GITHUB_RUN_NUMBER))
+          tag="v$vc"
           apk=app/build/outputs/apk/release/app-release.apk
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "release $tag already exists, leaving it alone"
             exit 0
           fi
-          gh release create "$tag" "$apk" --title "$tag"
+          gh release create "$tag" "$apk" --title "nakl $vc"
         env: { GH_TOKEN: '${{ github.token }}' }

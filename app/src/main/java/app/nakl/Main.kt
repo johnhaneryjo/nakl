@@ -498,10 +498,16 @@ class Main : AppCompatActivity() {
     return if (idx < 0) listFs(l) else listArchive(l.substring(0, idx), l.substring(idx + 2))
   }
 
+  /** Android/data and Android/obb are closed to apps on Android 11+; only the shell can read them. */
+  private fun restrictedPath(path: String): Boolean {
+    val p = path.replace("//", "/")
+    return p.contains("/Android/data") || p.contains("/Android/obb")
+  }
+
   private fun listFs(path: String): List<Entry> {
     val showHidden = prefs.getBoolean("hidden", false)
     val dirFile = File(path)
-    val kids = dirFile.listFiles()
+    val kids = if (restrictedPath(path)) null else dirFile.listFiles()
     val out = ArrayList<Entry>()
     if (kids != null) {
       for (f in kids) {
@@ -525,6 +531,9 @@ class Main : AppCompatActivity() {
         )
       }
     } else {
+      // No plain listing: go through the Shizuku shell. Without it, say so plainly
+      // instead of showing an empty folder.
+      if (remote == null) throw java.io.IOException("Permission denied: $path")
       val res = sh("ls", "-1Ap", path)
       if (res.startsWith("ERR:")) throw java.io.IOException(res.removePrefix("ERR:").trim())
       for (line in res.lines()) {
