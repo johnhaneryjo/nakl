@@ -217,9 +217,10 @@ class Main : AppCompatActivity() {
       Shizuku.addBinderReceivedListenerSticky(binderListener)
     } catch (t: Throwable) {
     }
+    ShizukuBoot.fetchBinder(this)
     autoShizuku()
     updateShizukuBanner()
-    maybeAskShizuku()
+    autoAskShizuku()
     showHome()
   }
 
@@ -257,9 +258,13 @@ class Main : AppCompatActivity() {
   private val binderListener = Shizuku.OnBinderReceivedListener {
     try {
       if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) bind()
+      else autoRequestShizuku()
     } catch (t: Throwable) {
     }
   }
+
+  private val ui = android.os.Handler(android.os.Looper.getMainLooper())
+  private var shizukuAskedThisRun = false
 
   override fun onBackPressed() {
     val a = action
@@ -2170,10 +2175,34 @@ class Main : AppCompatActivity() {
     }
   }
 
-  private fun maybeAskShizuku() {
-    if (!shizukuInstalled() || shizukuGranted()) return
-    if (prefs.getBoolean("shizuku_asked", false)) return
-    prefs.edit().putBoolean("shizuku_asked", true).apply()
+  /**
+   * A working file manager asks Shizuku on its own the first time it opens; the user
+   * should never have to hunt for a row. The binder can arrive a moment after the
+   * process starts, so retry for a couple of seconds before giving up.
+   */
+  private fun autoAskShizuku() {
+    if (!ShizukuBoot.installed(this) || ShizukuBoot.granted()) return
+    for (i in 1..6) ui.postDelayed({ if (!ShizukuBoot.granted()) autoRequestShizuku() }, 350L * i)
+    ui.postDelayed({
+      if (!ShizukuBoot.granted() && !shizukuAskedThisRun && !ShizukuBoot.ping()) showShizukuExplainer()
+    }, 2600)
+  }
+
+  private fun autoRequestShizuku() {
+    if (shizukuAskedThisRun || ShizukuBoot.granted()) return
+    if (!ShizukuBoot.installed(this)) return
+    ShizukuBoot.fetchBinder(this)
+    if (!ShizukuBoot.ping()) return
+    shizukuAskedThisRun = true
+    try {
+      Shizuku.requestPermission(REQ_SHIZUKU)
+    } catch (t: Throwable) {
+      shizukuAskedThisRun = false
+      lastShizukuError = t.message ?: t.toString()
+    }
+  }
+
+  private fun showShizukuExplainer() {
     MaterialAlertDialogBuilder(this)
       .setTitle(R.string.shizuku_dialog_title)
       .setMessage(R.string.shizuku_dialog_body)
@@ -2216,7 +2245,9 @@ class Main : AppCompatActivity() {
     false
   }
 
-  private fun connect() {
+  private fun connect() = connect(0)
+
+  private fun connect(attempt: Int) {
     lastShizukuError = null
     if (!shizukuInstalled()) {
       MaterialAlertDialogBuilder(this)
@@ -2226,7 +2257,12 @@ class Main : AppCompatActivity() {
         .show()
       return
     }
+    ShizukuBoot.fetchBinder(this)
     if (!shizukuPing()) {
+      if (attempt < 3) {
+        ui.postDelayed({ connect(attempt + 1) }, 450)
+        return
+      }
       MaterialAlertDialogBuilder(this)
         .setTitle(R.string.shizuku_dialog_title)
         .setMessage(R.string.shizuku_not_running)
@@ -2238,6 +2274,7 @@ class Main : AppCompatActivity() {
     if (!shizukuGranted()) {
       try {
         Shizuku.requestPermission(REQ_SHIZUKU)
+        shizukuAskedThisRun = true
         MaterialAlertDialogBuilder(this)
           .setTitle(R.string.shizuku_dialog_title)
           .setMessage(R.string.shizuku_requested)
@@ -2292,6 +2329,14 @@ class Main : AppCompatActivity() {
       .setMessage(body)
       .setPositiveButton(R.string.shizuku_request) { _, _ -> connect() }
       .setNeutralButton(R.string.open_shizuku) { _, _ -> openShizukuManager() }
+      .setNegativeButton(R.string.copy) { _, _ ->
+        try {
+          val cb = getSystemService(android.content.ClipboardManager::class.java)
+          cb?.setPrimaryClip(android.content.ClipData.newPlainText("nakl", body))
+          snack(getString(R.string.done))
+        } catch (t: Throwable) {
+        }
+      }
       .show()
   }
 
