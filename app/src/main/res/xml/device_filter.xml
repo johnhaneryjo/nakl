@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    USB device filter: restrict to USB Mass Storage devices (class 8 /
+    USB_CLASS_MASS_STORAGE) so ROSE appears in the USB chooser for pen drives,
+    flash drives, card readers, and external drives without triggering system
+    popups for USB DACs, audio interfaces, keyboards, or other peripherals.
+-->
+<resources>
+    <usb-device class="8" />
+</resources>

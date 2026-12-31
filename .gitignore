@@ -1,13 +1,43 @@
-# signing material - never commit
-app/key.jks
-key.jks
+# Local configuration files (contains local SDK paths - NEVER commit)
+local.properties
+
+# Build output directories
+/build
+app/build/
+/captures
+.externalNativeBuild
+.cxx
+
+# Gradle files and caches
+.gradle/
+.kotlin/
+/build.gradle.kts.swp
+
+# Android Studio / IntelliJ IDEA specific files
+*.iml
+.idea/caches/
+.idea/libraries/
+.idea/modules.xml
+.idea/workspace.xml
+.idea/navEditor.xml
+.idea/assetWizardSettings.xml
+.idea/shelf/
+.idea/gradle.xml
+
+# OS generated files
+.DS_Store
+Thumbs.db
+
+# ----------------------------------------------------------------------
+# SECURITY & RELEASE ARTIFACTS (CRITICAL)
+# ----------------------------------------------------------------------
+# Android keystores & signing credentials
 *.jks
 *.keystore
-KEY_B64*
-# build / IDE
-.gradle/
-build/
-app/build/
-local.properties
-*.iml
-.idea/
+*.pepk
+
+# Built binaries & APK release outputs
+/app/release/
+*.apk
+*.aab
+keystore.properties

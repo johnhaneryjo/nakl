@@ -1,26 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <style name="Theme.Nakl" parent="Theme.Material3.Dark.NoActionBar">
-        <item name="colorPrimary">@color/nakl_blue</item>
-        <item name="colorOnPrimary">#04220F</item>
-        <item name="colorPrimaryContainer">@color/nakl_blue_dark</item>
-        <item name="colorOnPrimaryContainer">@color/nakl_blue_light</item>
-        <item name="colorSecondary">@color/nakl_blue</item>
-        <item name="colorOnSecondary">#04220F</item>
-        <item name="android:colorBackground">@color/nakl_surface</item>
-        <item name="colorSurface">@color/nakl_surface</item>
-        <item name="colorSurfaceContainer">@color/card_bg</item>
-        <item name="android:statusBarColor">@color/nakl_surface</item>
-        <item name="android:navigationBarColor">@color/nakl_surface</item>
-        <item name="android:windowLightStatusBar">false</item>
-        <item name="android:textColorPrimary">@color/text_primary</item>
-        <item name="materialButtonStyle">@style/Widget.Nakl.Button</item>
-    </style>
-
-    <style name="Widget.Nakl.Button" parent="Widget.Material3.Button">
-        <item name="cornerRadius">26dp</item>
-        <item name="android:minHeight">52dp</item>
-        <item name="android:textSize">15sp</item>
-        <item name="android:letterSpacing">0</item>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <style name="Theme.Rose" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F2F2F7</item>
+        <item name="android:windowDisablePreview">true</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:enforceNavigationBarContrast" tools:targetApi="q">false</item>
     </style>
 </resources>
